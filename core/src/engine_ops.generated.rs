@@ -310,6 +310,8 @@ pub type AddonsMountedFn = extern "C" fn(out: *mut c_char, cap: c_int) -> c_int;
 pub type AddonsClientListFn = extern "C" fn(xuid: *const c_char, out: *mut c_char, cap: c_int) -> c_int;
 pub type UsercmdPostHookInstallFn = extern "C" fn() -> c_int;
 pub type UsercmdReadMoveButtonsFn = extern "C" fn(c_int) -> u64;
+pub type EntityScriptGetFn = extern "C" fn(index: c_int, serial: c_int, name: *const c_char, out: *mut c_char, cap: c_int) -> c_int;
+pub type EntityScriptSetFn = extern "C" fn(index: c_int, serial: c_int, name: *const c_char, json: *const c_char) -> c_int;
 
 /// The C-ABI engine-ops table. Field ORDER is the ABI.
 ///
@@ -572,6 +574,9 @@ pub struct S2EngineOps {
     // --- Usercmd post phase (after a command's movement ran) ---
     pub usercmd_post_hook_install: Option<UsercmdPostHookInstallFn>,
     pub usercmd_read_move_buttons: Option<UsercmdReadMoveButtonsFn>,
+    // --- Entity-script variables (globals of a script an entity runs in the game's own V8, as JSON) ---
+    pub entity_script_get: Option<EntityScriptGetFn>,
+    pub entity_script_set: Option<EntityScriptSetFn>,
 }
 
 impl S2EngineOps {

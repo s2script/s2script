@@ -2271,6 +2271,24 @@
       "c_ret": "uint64_t",
       "c_params": "int which",
       "shim": "s2_usercmd_read_move_buttons"
+    },
+    {
+      "name": "entity_script_get",
+      "alias": "EntityScriptGetFn",
+      "rust": "extern \"C\" fn(index: c_int, serial: c_int, name: *const c_char, out: *mut c_char, cap: c_int) -> c_int",
+      "group": "Entity-script variables (globals of a script an entity runs in the game's own V8, as JSON)",
+      "c_ret": "int",
+      "c_params": "int index, int serial, const char* name, char* out, int cap",
+      "shim": "Shim_EntityScriptGet"
+    },
+    {
+      "name": "entity_script_set",
+      "alias": "EntityScriptSetFn",
+      "rust": "extern \"C\" fn(index: c_int, serial: c_int, name: *const c_char, json: *const c_char) -> c_int",
+      "group": "Entity-script variables (globals of a script an entity runs in the game's own V8, as JSON)",
+      "c_ret": "int",
+      "c_params": "int index, int serial, const char* name, const char* json",
+      "shim": "Shim_EntityScriptSet"
     }
   ]
 }

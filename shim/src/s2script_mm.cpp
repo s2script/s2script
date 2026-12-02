@@ -61,6 +61,7 @@
 #include <errno.h>      // errno/EEXIST — crash-reporter slice: CrashSpoolDir's mkdir race tolerance
 #include "sigscan.h"
 #include "vtable.h"   // Ray-trace slice: RTTI vtable-by-name resolution
+#include "entity_script.h"   // entity-script variables through the game's own V8
 #include "engine_function_copy.h"   // sound event manager: fault-free reads of a vtable header
 #include "trace.h"    // Ray-trace slice: Ray_t/CTraceFilterEx/CGameTrace + the TraceShape call
 #include "ekv.h"      // EKV slice: S2EKV_Build/AddRef/ReleaseIfSafe/SelfTest (the void*-only surface)
@@ -4432,6 +4433,18 @@ static int Shim_EntityGetBoneTransform(int index, int serial, int bone, float* o
 }
 
 // 0 when unresolved, stale, modelless, or the model has no such attachment.
+// Entity-script variables (s2escript): globalThis[name] of the script an entity runs in the game's
+// own V8, as JSON. Serial-gated like every entity op; a stale ref, a scriptless entity or an
+// unavailable bridge reads -1 / writes 0.
+static int Shim_EntityScriptGet(int index, int serial, const char* name, char* out, int cap) {
+    CEntityInstance* ent = ResolveEntityBySerial(index, serial);
+    return ent ? s2escript::Get(ent, name, out, cap) : -1;
+}
+static int Shim_EntityScriptSet(int index, int serial, const char* name, const char* json) {
+    CEntityInstance* ent = ResolveEntityBySerial(index, serial);
+    return ent ? s2escript::Set(ent, name, json) : 0;
+}
+
 static int Shim_EntityLookupAttachment(int index, int serial, const char* name) {
     if (!s_pLookupAttachment || !name || s_modelSrcOff < 0) return 0;
     CEntityInstance* ent = ResolveEntityBySerial(index, serial);
@@ -6795,6 +6808,17 @@ bool S2ScriptPlugin::Load(PluginId id, ISmmAPI* ismm, char* error, size_t maxlen
                     }
                 }
             }
+        }
+        // Entity-script variables: the script class is found by RTTI; the entity offset is a hint
+        // (a stale one is re-found by vtable scan), the context slot offset is gamedata.
+        {
+            auto& offs = s_gdCore.offsets;
+            auto pick = [&](const char* k) { auto i = offs.find(k); return i != offs.end() ? i->second : -1; };
+            void** vt = s2vtable::GetVTableByName(S2_MODULE("server"), "CCSScript_EntityScript");
+            std::string reason;
+            bool ok = s2escript::Init(vt, pick("CCSScript_EntityScript_EntityOffset"),
+                                      pick("CCSScript_EntityScript_Context"), reason);
+            GamedataResult("CCSScript_EntityScript (script variables)", ok, reason.c_str());
         }
         // Sound slice: install the precache hook (a CGameRulesGameSystem class-vtable swap resolved by
         // RTTI, like the trace block above). The class vtable is static data present at module load, so

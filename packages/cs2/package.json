@@ -21,6 +21,7 @@
     "items.d.ts",
     "movement.d.ts",
     "nav.generated.d.ts",
+    "pointscript.d.ts",
     "schema.generated.d.ts",
     "ui.d.ts",
     "weapon.d.ts",

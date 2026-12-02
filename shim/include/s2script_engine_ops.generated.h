@@ -286,6 +286,8 @@ typedef int (*s2_addons_mounted_fn)(char* out, int cap);
 typedef int (*s2_addons_client_list_fn)(const char* xuid, char* out, int cap);
 typedef int (*s2_usercmd_post_hook_install_fn)(void);
 typedef uint64_t (*s2_usercmd_read_move_buttons_fn)(int which);
+typedef int (*s2_entity_script_get_fn)(int index, int serial, const char* name, char* out, int cap);
+typedef int (*s2_entity_script_set_fn)(int index, int serial, const char* name, const char* json);
 
 /* The C-ABI engine-ops table. Field ORDER is the ABI. Generated from
  * core/engine-ops.jsonc — must stay index-for-index with the Rust mirror. */
@@ -543,4 +545,7 @@ typedef struct {
     /* --- Usercmd post phase (after a command's movement ran) --- */
     s2_usercmd_post_hook_install_fn usercmd_post_hook_install;
     s2_usercmd_read_move_buttons_fn usercmd_read_move_buttons;
+    /* --- Entity-script variables (globals of a script an entity runs in the game's own V8, as JSON) --- */
+    s2_entity_script_get_fn entity_script_get;
+    s2_entity_script_set_fn entity_script_set;
 } S2EngineOps;
