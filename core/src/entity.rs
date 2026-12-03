@@ -1075,6 +1075,49 @@ fn s2_ent_lookup_attachment(scope: &mut v8::PinScope, args: v8::FunctionCallback
     }));
 }
 
+/// Native `__s2_ent_script_get(index, serial, name) -> string | null`: `JSON.stringify` of the global
+/// variable `name` of the script the entity runs in the game's own script VM. Null on a stale ref, a
+/// missing op, an entity without a running script, an undefined or unserialisable value, or a
+/// script exception. The caller parses the JSON; values never cross as live references.
+fn s2_ent_script_get(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rv.set_null();
+        let Some((index, serial)) = ent_op_serial(scope, args.get(0), args.get(1)) else { return };
+        let Some(func) = engine_ops().and_then(|o| o.entity_script_get) else { return };
+        let Ok(name) = std::ffi::CString::new(args.get(2).to_rust_string_lossy(scope)) else { return };
+        // Most values fit the first buffer; a bigger one is read again at its reported length.
+        const MAX: usize = 16 << 20;
+        let mut cap = 4096usize;
+        loop {
+            let mut buf = vec![0u8; cap];
+            let n = func(index, serial, name.as_ptr(), buf.as_mut_ptr().cast(), cap as i32);
+            if n < 0 { return }
+            let n = n as usize;
+            if n < cap {
+                let text = String::from_utf8_lossy(&buf[..n]);
+                if let Some(s) = v8::String::new(scope, &text) { rv.set(s.into()); }
+                return;
+            }
+            if n + 1 > MAX || n + 1 <= cap { return }
+            cap = n + 1;
+        }
+    }));
+}
+
+/// Native `__s2_ent_script_set(index, serial, name, json) -> boolean`: sets the global variable
+/// `name` of the entity's script to `JSON.parse(json)` in the game's own script VM. False on a stale
+/// ref, a missing op, an entity without a running script, invalid JSON or a script exception.
+fn s2_ent_script_set(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rv.set_bool(false);
+        let Some((index, serial)) = ent_op_serial(scope, args.get(0), args.get(1)) else { return };
+        let Some(func) = engine_ops().and_then(|o| o.entity_script_set) else { return };
+        let Ok(name) = std::ffi::CString::new(args.get(2).to_rust_string_lossy(scope)) else { return };
+        let Ok(json) = std::ffi::CString::new(args.get(3).to_rust_string_lossy(scope)) else { return };
+        rv.set_bool(func(index, serial, name.as_ptr(), json.as_ptr()) != 0);
+    }));
+}
+
 /// Natives `__s2_ent_get_bone_transform(index, serial, bone) -> number[7] | null` (position x, y, z,
 /// then the orientation quaternion x, y, z, w) and `__s2_ent_get_attachment(index, serial,
 /// attachment) -> number[6] | null` (world origin, then world angles). Serial-gated; null on a
@@ -1583,6 +1626,8 @@ pub(crate) fn install_natives(scope: &mut v8::PinScope, global_obj: v8::Local<v8
     set_native(scope, global_obj, "__s2_ent_set_model", s2_ent_set_model);
     set_native(scope, global_obj, "__s2_ent_lookup_bone", s2_ent_lookup_bone);
     set_native(scope, global_obj, "__s2_ent_lookup_attachment", s2_ent_lookup_attachment);
+    set_native(scope, global_obj, "__s2_ent_script_get", s2_ent_script_get);
+    set_native(scope, global_obj, "__s2_ent_script_set", s2_ent_script_set);
     set_native(scope, global_obj, "__s2_ent_get_bone_transform", s2_ent_get_bone_transform);
     set_native(scope, global_obj, "__s2_ent_get_attachment", s2_ent_get_attachment);
     // Entity-property slice: five engine setters with no usable schema-write equivalent.

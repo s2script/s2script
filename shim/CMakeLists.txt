@@ -59,6 +59,8 @@ set(S2_SHIM_SOURCES
     # CNavPhysicsInterface::TraceShape structs/call. Engine-generic (Source-2 physics).
     src/vtable.cpp
     src/trace.cpp
+    # Entity-script variables through the game's own V8 (cs_script globals as JSON).
+    src/entity_script.cpp
     # EKV slice: compile the SDK's own CEntityKeyValues implementation into the shim (the CSSharp
     # approach — its CMakeLists compiles exactly entity2/entitykeyvalues.cpp). keyvalues3.cpp uses
     # plain libc malloc/free (verified), NOT g_pMemAlloc. ekv.cpp is the ONLY TU that includes
