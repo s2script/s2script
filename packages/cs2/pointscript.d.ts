@@ -43,8 +43,8 @@ export interface PointScriptSpawnOptions {
  * import { PointScript } from "@s2script/cs2";
  * import type { PrecacheContext } from "@s2script/sdk/sound";
  *
- * export function OnPrecache(ctx: PrecacheContext) {
- *   PointScript.precache(ctx, "scripts/countdown.vjs");
+ * export function OnPrecache(pc: PrecacheContext) {
+ *   PointScript.precache(pc, "scripts/countdown.vjs");
  * }
  *
  * const script = PointScript.spawn("scripts/countdown.vjs", { targetname: "countdown" });
@@ -90,7 +90,7 @@ export declare class PointScript {
    * Add the script to the resource manifest. Call it from `OnPrecache` for every script you
    * spawn later. Returns what {@link PrecacheContext.add} returns.
    */
-  static precache(ctx: PrecacheContext, script: string): boolean;
+  static precache(pc: PrecacheContext, script: string): boolean;
   /** Create and spawn a point_script running `script`. Null if the entity could not be made. */
   static spawn(script: string, opts?: PointScriptSpawnOptions): PointScript | null;
   /** Wrap an existing point_script (one the map placed, for example). Null for any other entity. */

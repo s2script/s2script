@@ -55,9 +55,9 @@
   PointScript.prototype.remove = function () { return live(this.ref) && !!this.ref.remove(); };
 
   PointScript.path = scriptPath;
-  PointScript.precache = function (ctx, script) {
-    if (!ctx || typeof ctx.add !== "function") throw new TypeError("PointScript.precache: pass the OnPrecache context");
-    return !!ctx.add(scriptPath(script));
+  PointScript.precache = function (pc, script) {
+    if (!pc || typeof pc.add !== "function") throw new TypeError("PointScript.precache: pass the PrecacheContext OnPrecache(pc) receives");
+    return !!pc.add(scriptPath(script));
   };
   PointScript.spawn = function (script, opts) {
     opts = opts || {};
