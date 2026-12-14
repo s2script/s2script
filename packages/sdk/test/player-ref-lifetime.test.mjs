@@ -79,6 +79,24 @@ test('a guard method borrowed by another receiver fails closed', () => {
   assert.deepEqual(f.calls, []);
 });
 
+test('a detached guard method fails closed without a receiver', () => {
+  const f = fixture();
+  const { readInt32, isValid, writeString, teleport } = f.player.ref;
+  const id = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(f.player.ref), 'id').get;
+  assert.equal(readInt32(8), null);
+  assert.equal(isValid(), false);
+  assert.equal(writeString(8, 16, 'value'), false);
+  assert.equal(teleport([1, 2, 3]), false);
+  assert.equal(id(), 0);
+  for (const receiver of [null, 7, 'ref', true, Symbol('ref')]) {
+    assert.equal(readInt32.call(receiver, 8), null);
+    assert.equal(isValid.call(receiver), false);
+    assert.equal(teleport.call(receiver, [1, 2, 3]), false);
+    assert.equal(id.call(receiver), 0);
+  }
+  assert.deepEqual(f.calls, []);
+});
+
 for (const [method, args] of [
   ['setModel', trip => [{ toString() { trip(); return 'model'; } }]],
   ['teleport', trip => [{ get 0() { trip(); return 1; }, 1: 2, 2: 3 }]],

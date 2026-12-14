@@ -163,8 +163,11 @@
     #ref; #client;
     constructor(ref, client) { this.index = ref.index; this.#ref = ref; this.#client = client; }
     // Preallocated controllers survive reconnect, so a retired connection reads as no entity.
-    get id() { return #client in this && this.#client.isValid() ? this.#ref.id : 0; }
+    get id() { return GuardedRef.#is(this) && this.#client.isValid() ? this.#ref.id : 0; }
     static clientOf(guard) { return guard.#client; }
+    // Class code is strict: a detached call arrives with `this` undefined (or a primitive), and
+    // `#client in` throws on anything that is not an object. Those receivers fail closed instead.
+    static #is(value) { return value !== null && typeof value === "object" && #client in value; }
     static {
       Object.setPrototypeOf(GuardedRef.prototype, EntityRef.prototype);
       Object.getOwnPropertyNames(EntityRef.prototype).forEach(function (method) {
@@ -172,7 +175,7 @@
         if (method === "constructor" || typeof desc.value !== "function") return;
         var call = desc.value, normalize = playerRefArgs[method];
         function guarded() {
-          var client = #client in this ? this.#client : null;
+          var client = GuardedRef.#is(this) ? this.#client : null;
           if (!normalize) throw new Error("Player.ref: unsupported EntityRef method " + method);
           if (!client || !client.isValid()) return staleRefResult(method);
           var args = normalize(arguments);
@@ -184,13 +187,13 @@
         var entry = guarded;
         if (normalize === refNone) {
           entry = function () {
-            if (!(#client in this)) return guarded.apply(this, arguments);
+            if (!GuardedRef.#is(this)) return guarded.apply(this, arguments);
             return this.#client.isValid() ? call.call(this) : staleRefResult(method);
           };
         } else if (normalize === refNumbers) {
           entry = function (a, b) {
             var n = arguments.length;
-            if (n < 1 || n > 2 || typeof a !== "number" || (n === 2 && typeof b !== "number") || !(#client in this)) {
+            if (n < 1 || n > 2 || typeof a !== "number" || (n === 2 && typeof b !== "number") || !GuardedRef.#is(this)) {
               return guarded.apply(this, arguments);
             }
             if (!this.#client.isValid()) return staleRefResult(method);
