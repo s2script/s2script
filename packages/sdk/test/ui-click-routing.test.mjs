@@ -53,15 +53,14 @@ function roster(occupied=8){
  c.__s2require=name=>name==='@s2script/sdk/entity'?c.__s2pkg_entity:{};
  vm.runInContext(prelude.slice(entityStart,entityEnd)+';globalThis.__s2pkg_entity={EntityRef};\n'+prelude.slice(clientStart,clientEnd),c);
  vm.runInContext(cs2AddonBundle,c);
- vm.runInContext(`globalThis.guardDefinitions=0;globalThis.guardProperties=0;
- const define=Object.defineProperties;Object.defineProperties=function(obj,descriptors){
-  if(Object.prototype.hasOwnProperty.call(descriptors,'isValid')&&Object.prototype.hasOwnProperty.call(descriptors,'readInt32')){guardDefinitions++;guardProperties+=Object.keys(descriptors).length;}
-  return define(obj,descriptors);
- };globalThis.playerFactories=0;const originalFromSlot=__s2pkg_cs2.Player.fromSlot;
+ // A Player builds exactly one Client, and the click route builds no Client of its own.
+ vm.runInContext(`globalThis.playerClients=0;const RealClient=__s2pkg_clients.Client;
+ __s2pkg_clients.Client=function(slot){playerClients++;return new RealClient(slot);};
+ globalThis.playerFactories=0;const originalFromSlot=__s2pkg_cs2.Player.fromSlot;
  __s2pkg_cs2.Player.fromSlot=function(slot){playerFactories++;return originalFromSlot(slot);};`,c);
- function clear(){calls.length=0;c.guardDefinitions=0;c.guardProperties=0;c.playerFactories=0;}
+ function clear(){calls.length=0;c.playerClients=0;c.playerFactories=0;}
  function summary(){const native={};for(const name of calls)native[name]=(native[name]??0)+1;
-  return {factoryCalls:c.playerFactories,players:c.guardDefinitions,guardProperties:c.guardProperties,nativeCalls:calls.length,native};}
+  return {factoryCalls:c.playerFactories,players:c.playerClients,nativeCalls:calls.length,native};}
  return {state,clear,summary,Player:c.__s2pkg_cs2.Player};
 }
 function clickCase({contexts=1,occupied=8,index=1,id=1001,configure=()=>{}}={}){
@@ -76,8 +75,8 @@ function clickCase({contexts=1,occupied=8,index=1,id=1001,configure=()=>{}}={}){
 test('25 actual SDK context routes resolve only the supplied occupied controller',()=>{
  const {peers}=clickCase({contexts:25});
  assert.equal(peers.reduce((n,x)=>n+x.p.lifecycle.click.length,0),25);
- console.log(JSON.stringify({schema:1,contexts:25,occupied:8,totals:peers.reduce((a,{r})=>{const s=r.summary();for(const k of ['factoryCalls','players','guardProperties','nativeCalls'])a[k]+=s[k];return a;},{factoryCalls:0,players:0,guardProperties:0,nativeCalls:0}),limits:'Actual SDK fixture counts, not native timing. All context subscriptions intentionally unchanged.'}));
- for(const {r,events} of peers){assert.deepEqual(events,[0]);assert.equal(r.summary().factoryCalls,1);assert.equal(r.summary().players,1);assert.equal(r.summary().guardProperties,64);}
+ console.log(JSON.stringify({schema:1,contexts:25,occupied:8,totals:peers.reduce((a,{r})=>{const s=r.summary();for(const k of ['factoryCalls','players','nativeCalls'])a[k]+=s[k];return a;},{factoryCalls:0,players:0,nativeCalls:0}),limits:'Actual SDK fixture counts, not native timing. All context subscriptions intentionally unchanged.'}));
+ for(const {r,events} of peers){assert.deepEqual(events,[0]);assert.equal(r.summary().factoryCalls,1);assert.equal(r.summary().players,1);}
 });
 for(const [name,configure,index,id,slot] of [
  ['same occupied live controller',()=>{},1,1001,0],
