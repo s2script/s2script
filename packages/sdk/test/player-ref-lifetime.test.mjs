@@ -51,12 +51,32 @@ test('the Player facade covers every real EntityRef method and all retained meth
   assert.ok(methods.length > 45, 'inventory uses the full shipped EntityRef prototype');
   for (const method of methods) {
     const args = special[method] || (method.endsWith('Via') || method === 'readFloatsChain' || method === 'readHandleVector' ? [[8], 8, 3] : [8, 3]);
-    assert.ok(Object.hasOwn(ref, method), `${method} must have an explicit connection boundary`);
+    assert.notEqual(ref[method], f.ctx.EntityRef.prototype[method], `${method} must have an explicit connection boundary`);
     assert.doesNotThrow(() => ref[method](...args), `${method} needs a supported normalization plan`);
   }
   f.host.replace(3); f.calls.length = 0;
   for (const method of methods) assert.doesNotThrow(() => ref[method]());
   assert.deepEqual(f.calls, [], 'no retained method may reach an engine action');
+});
+
+test('every Player.ref shares one guard layout and carries no method of its own', () => {
+  const f = fixture();
+  const other = f.ctx.__s2pkg_cs2.Player._fromSlotUnchecked(3);
+  assert.notEqual(other.ref, f.player.ref);
+  assert.equal(Object.getPrototypeOf(other.ref), Object.getPrototypeOf(f.player.ref));
+  assert.deepEqual(Object.getOwnPropertyNames(f.player.ref), ['index']);
+  assert.deepEqual(Object.keys(f.player), ['ref']);
+  assert.ok(f.player.ref instanceof f.ctx.EntityRef);
+});
+
+test('a guard method borrowed by another receiver fails closed', () => {
+  const f = fixture();
+  const raw = new f.ctx.EntityRef(4, 7);
+  assert.equal(f.player.ref.readInt32.call(raw, 8), null);
+  assert.equal(f.player.ref.isValid.call(raw), false);
+  assert.equal(f.player.ref.writeString.call(raw, 8, 16, 'value'), false);
+  assert.equal(Object.getOwnPropertyDescriptor(Object.getPrototypeOf(f.player.ref), 'id').get.call(raw), 0);
+  assert.deepEqual(f.calls, []);
 });
 
 for (const [method, args] of [

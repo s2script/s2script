@@ -109,7 +109,8 @@
   function refVector(value) { return value ? [Number(value[0]), Number(value[1]), Number(value[2])] : null; }
   function refIdentity(value) { return value ? { index: Number(value.index), id: Number(value.id) } : null; }
   function refPlan(names, normalize) { names.split(" ").forEach(function (name) { playerRefArgs[name] = normalize; }); }
-  refPlan("isValid identityFlags remove activateCollision", function () { return []; });
+  function refNone() { return []; }
+  refPlan("isValid identityFlags remove activateCollision", refNone);
   refPlan("readInt32 readFloat32 readBool readInt8 readInt16 readUInt8 readUInt16 readUInt32 readUInt64 readInt64 readFloat64 readHandle readString readFloats readVector readQAngle writeInt32 writeFloat32 writeInt8 writeInt16 writeUInt8 writeUInt16 writeUInt32 notifyStateChanged clearIdentityFlags setGravityScale setModelScale", refNumbers);
   refPlan("writeBool", function (a) { return [Number(a[0]), !!a[1]]; });
   refPlan("writeString", function (a) { return [Number(a[0]), Number(a[1]), String(a[2])]; });
@@ -154,34 +155,60 @@
     if (method === "getBoneTransform" || method === "getAttachment") return null;
     return method.indexOf("read") === 0 || method === "identityFlags" || method === "clearIdentityFlags" ? null : false;
   }
-  var playerRefClients = new WeakMap();
-  var playerRefMethods = {};
-  Object.getOwnPropertyNames(EntityRef.prototype).forEach(function (method) {
-    var desc = Object.getOwnPropertyDescriptor(EntityRef.prototype, method);
-    if (method === "constructor" || typeof desc.value !== "function") return;
-    var call = desc.value, normalize = playerRefArgs[method];
-    playerRefMethods[method] = { value: function () {
-      // Shared method closures avoid allocating the full method inventory on every lookup.
-      var client = playerRefClients.get(this);
-      if (!normalize) throw new Error("Player.ref: unsupported EntityRef method " + method);
-      if (!client || !client.isValid()) return staleRefResult(method);
-      var args = normalize(arguments);
-      if (!client.isValid()) return staleRefResult(method);
-      return call.apply(this, args);
-    } };
-  });
+  // One guard class serves every Player. The connection check, the argument plans and the id
+  // accessor sit on the shared prototype, and a guard holds only its controller ref and its
+  // client. A Player that carried its own copy of the method inventory cost 33 us and 12 KB to
+  // build and had a hidden class of its own, so each one was old-generation garbage.
+  class GuardedRef {
+    #ref; #client;
+    constructor(ref, client) { this.index = ref.index; this.#ref = ref; this.#client = client; }
+    // Preallocated controllers survive reconnect, so a retired connection reads as no entity.
+    get id() { return #client in this && this.#client.isValid() ? this.#ref.id : 0; }
+    static clientOf(guard) { return guard.#client; }
+    static {
+      Object.setPrototypeOf(GuardedRef.prototype, EntityRef.prototype);
+      Object.getOwnPropertyNames(EntityRef.prototype).forEach(function (method) {
+        var desc = Object.getOwnPropertyDescriptor(EntityRef.prototype, method);
+        if (method === "constructor" || typeof desc.value !== "function") return;
+        var call = desc.value, normalize = playerRefArgs[method];
+        function guarded() {
+          var client = #client in this ? this.#client : null;
+          if (!normalize) throw new Error("Player.ref: unsupported EntityRef method " + method);
+          if (!client || !client.isValid()) return staleRefResult(method);
+          var args = normalize(arguments);
+          if (!client.isValid()) return staleRefResult(method);
+          return call.apply(this, args);
+        }
+        // Number arguments are already inert: nothing can run between the connection check and
+        // the call, so the schema accessors (one or two numbers) skip the argument copy.
+        var entry = guarded;
+        if (normalize === refNone) {
+          entry = function () {
+            if (!(#client in this)) return guarded.apply(this, arguments);
+            return this.#client.isValid() ? call.call(this) : staleRefResult(method);
+          };
+        } else if (normalize === refNumbers) {
+          entry = function (a, b) {
+            var n = arguments.length;
+            if (n < 1 || n > 2 || typeof a !== "number" || (n === 2 && typeof b !== "number") || !(#client in this)) {
+              return guarded.apply(this, arguments);
+            }
+            if (!this.#client.isValid()) return staleRefResult(method);
+            return n === 1 ? call.call(this, a) : call.call(this, a, b);
+          };
+        }
+        Object.defineProperty(GuardedRef.prototype, method, { value: entry });
+      });
+    }
+  }
   function Player(ref) {
     var Client = globalThis.__s2pkg_clients.Client;
-    var client = new Client(ref.isValid() ? ref.index - 1 : -1);
-    Object.defineProperty(this, "_client", { value: client });
-    // Preallocated controllers survive reconnect. Generated schema/nav views retain this root.
-    var guarded = Object.create(ref);
-    playerRefClients.set(guarded, client);
-    Object.defineProperty(guarded, "index", { value: ref.index, enumerable: true });
-    Object.defineProperty(guarded, "id", { get: function () { return client.isValid() ? ref.id : 0; } });
-    Object.defineProperties(guarded, playerRefMethods);
-    Object.defineProperty(this, "ref", { value: guarded, enumerable: true });
+    // Generated schema/nav views retain this root.
+    this.ref = new GuardedRef(ref, new Client(ref.isValid() ? ref.index - 1 : -1));
   }
+  Object.defineProperty(Player.prototype, "_client", {
+    get: function () { return GuardedRef.clientOf(this.ref); },
+  });
   if (schema) schema.applyAccessors(Player.prototype, "CCSPlayerController");  // team, score, ping, ...
   // Controller-sourced pointer-chain wrappers (matchStats). Separate call from the pawn's: applyNav
   // keys on the SOURCE class, so a controller target is invisible unless the controller proto asks.
