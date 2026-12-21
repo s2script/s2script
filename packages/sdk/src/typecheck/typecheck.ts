@@ -346,7 +346,7 @@ export function typecheckPlugin(
         'import "@s2script/sdk/interfaces";\n' +
           Object.entries(authoritativePaths)
             .map(
-              ([name, path], i) =>
+              ([, path], i) =>
                 `import type { Contract as C${i} } from ${JSON.stringify(
                   path
                 )};`

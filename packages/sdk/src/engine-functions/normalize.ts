@@ -1,6 +1,6 @@
 import { ATOM_WIDTHS, PLATFORM, RECEIVERS, gpRegisters, maxCifArguments, maxParameters, maxStackBytes, sseRegisters, stackSafetyBuffer } from './abi.generated.ts';
 import { hashCanonical } from './canonical-json.ts';
-import type { AuthorFunction, AuthorTarget, AuthorType, EngineFunctionsManifestSummary, FunctionFileV2, NativeAtom, NormalizedBundle, NormalizedFunction, NormalizedTarget, ParameterCopyOwnership, ProjectionSpec, Receiver, ReturnCopyOwnership, ValidatorSpec } from './model.ts';
+import type { AuthorTarget, AuthorType, EngineFunctionsManifestSummary, FunctionFileV2, NativeAtom, NormalizedBundle, NormalizedFunction, NormalizedTarget, ParameterCopyOwnership, ProjectionSpec, Receiver, ReturnCopyOwnership, ValidatorSpec } from './model.ts';
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const FORBIDDEN_NAMES = new Set(['self', 'returnValue', 'constructor', 'prototype', '__proto__']);

@@ -102,7 +102,6 @@ let lastUserId = -1;
 let lastSteamId = "";
 
 let instance = 1;
-let r6Frames = 0;
 let maskMode: "off" | "subset" | "all" = "off";
 
 let entA: EntityRef | null = null;
@@ -130,7 +129,6 @@ let identityIndex = -1;
 let identityId = -1;
 let identityPersisted = false;
 let reuseAttempts = 0;
-let reuseNewId = -1;
 let reuseStale = 0;
 let reuseDone = false;
 let mapAtPrepare = "";
@@ -383,7 +381,6 @@ function trySlotReuse(): void {
     if (!n) continue;
     remember(n);
     if (n.index === identityIndex && n.id !== oldId) {
-      reuseNewId = n.id;
       reuseDone = true;
       setCvar("s2_khook_accept_reuse_new", String(n.index));
       return;
@@ -958,7 +955,6 @@ function resetR6Counters(): void {
   identityId = -1;
   identityPersisted = false;
   reuseAttempts = 0;
-  reuseNewId = -1;
   reuseStale = 0;
   reuseDone = false;
   reuseHooked = false;
@@ -975,7 +971,6 @@ function resetR6Counters(): void {
   maskAllSeen = false;
   handledSetRecipients = false;
   maskMode = "off";
-  r6Frames = 0;
   clientActions = [];
   setCvar("s2_khook_accept_voice_phase", "off");
   setCvar("s2_khook_accept_tx_phase", "off");
@@ -1261,7 +1256,6 @@ export function OnGameFrame(): void {
   frames += 1;
   if (!runBound) return;
   if (runSuite !== "A") { integrationFrame(); return; }
-  r6Frames += 1;
   advancePhase();
 }
 

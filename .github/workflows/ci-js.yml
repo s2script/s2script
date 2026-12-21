@@ -12,6 +12,9 @@ name: ci-js
 # existed, a core-only PR ran ci-native (which does not lint JS) and nothing else, so CI went green on
 # a broken gate. The core-stabilization work that moves natives into per-feature modules is exactly
 # that shape. ci-native.yml already lists core/**; both suites need it, for different reasons.
+#
+# .oxlintrc.json is here because check-ts-lint.sh reads it and a test pins it to the SDK's rule
+# list: an edit to that file alone must still run the lint and the drift test.
 on:
   pull_request:
     paths:
@@ -27,6 +30,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'tsconfig.base.json'
+      - '.oxlintrc.json'
       - '.gitignore'
       - '.github/workflows/ci-js.yml'
   push:
@@ -44,6 +48,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'tsconfig.base.json'
+      - '.oxlintrc.json'
       - '.gitignore'
       - '.github/workflows/ci-js.yml'
 

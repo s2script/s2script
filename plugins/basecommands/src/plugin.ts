@@ -81,7 +81,13 @@ function kick(cmd: Command): HookResultValue {
 function changeMap(actor: ActivityActor, mapName: string): void {
   Activity.showT(actor, "Changing map", mapName);
   Activity.log(actor, null, `"${Activity.describe(actor)}" changed map to "${mapName}"`);
-  delay(3000).then(() => Server.command("changelevel " + mapName));
+  const change = () => Server.command("changelevel " + mapName);
+  // delay() rejects when the timer queue is full. The admin still asked for the map: change now,
+  // without the pause, rather than announce a change that never happens.
+  delay(3000).then(change, (e) => {
+    console.log(`[basecommands] map change delay failed (${e}); changing to ${mapName} now`);
+    change();
+  });
 }
 
 function map(cmd: Command): HookResultValue {

@@ -1,7 +1,7 @@
 import {
   ARG_KINDS, RET_KINDS, INT_CLASS_ARGS, MAX_INT_ARGS, MAX_FLOAT_ARGS, PLATFORM,
   HOOK_SHAPES, hookShapeArity,
-  type ArgKind, type PluginGamedata,
+  type ArgKind,
 } from "./types.ts";
 
 const ALLOWED_SECTIONS = new Set(["signatures", "calls", "hooks"]);

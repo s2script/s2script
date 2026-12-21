@@ -57,7 +57,8 @@ export function OnClientSayCommand(_slot: number, text: string, _teamonly: boole
     const a = answer;
     // OnClientSayCommand is a PRE-hook (runs before the say is broadcast), so a synchronous reply would
     // appear BEFORE the player's trigger word. Defer one frame so the word broadcasts first, then the answer.
-    nextFrame().then(() => Chat.toAll(a));
+    // nextFrame() rejects when the timer queue is full; the answer is then dropped, not sent early.
+    nextFrame().then(() => Chat.toAll(a), (e) => console.log(`[basetriggers] ${t} answer dropped: ${e}`));
   }
   return HookResult.Continue; // never suppress — the player's trigger word still shows (SM behavior)
 }

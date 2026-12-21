@@ -22,7 +22,8 @@ export function OnGameFrame(): void { frames += 1; }
 export function OnPluginStart(): void {
   command("sm_db", (cmd) => {
     cmd.reply("querying SQLite…");
-    (async () => {
+    // The body catches its own errors, so this promise cannot reject.
+    void (async () => {
       try {
         const db = await Database.open("demo");
         await db.execute("CREATE TABLE IF NOT EXISTS boots (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT)");
@@ -60,8 +61,9 @@ export function OnPluginStart(): void {
 
   command("sm_db_remote", (cmd) => {
     cmd.reply("exercising mysql + postgres — watch the log");
-    exercise("stats", "INT AUTO_INCREMENT PRIMARY KEY"); // mysql
-    exercise("prefs", "SERIAL PRIMARY KEY");
+    // exercise() catches its own errors, so these promises cannot reject.
+    void exercise("stats", "INT AUTO_INCREMENT PRIMARY KEY"); // mysql
+    void exercise("prefs", "SERIAL PRIMARY KEY");
     return HookResult.Handled;              // postgres
   });
 }

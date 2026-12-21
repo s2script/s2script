@@ -61,7 +61,11 @@ export function OnPluginStart(): void {
   // delay() still exists for the await-able case; shown so the two are contrasted in one place.
   command("sm_timer_delay", (cmd) => {
     cmd.reply("[cookbook] timers: awaiting delay(1000)…");
-    delay(1000).then(() => console.log("[cookbook] timers: delay(1000) resolved (not cancellable)"));
+    // delay() rejects (AsyncQueueFull) when the timer queue is full, so a bare .then() is not enough.
+    delay(1000).then(
+      () => console.log("[cookbook] timers: delay(1000) resolved (not cancellable)"),
+      (e) => console.log(`[cookbook] timers: delay(1000) was not scheduled: ${e}`),
+    );
     return HookResult.Handled;
   });
 }

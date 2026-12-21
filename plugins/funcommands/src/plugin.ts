@@ -9,7 +9,7 @@
 //   DEFERRED: sm_burn (an ignite game-function, no framework sig to port),
 //   sm_beacon (a particle/temp-entity subsystem). Both are documented follow-ups.
 
-import { command, translations, ADMFLAG, delay, Translations, HookResult, Activity } from "@s2script/sdk";
+import { command, translations, ADMFLAG, delay, HookResult, Activity } from "@s2script/sdk";
 import type { Command, PhraseKey } from "@s2script/sdk";
 import { Player, Pawn, Fade } from "@s2script/cs2";
 
@@ -93,9 +93,15 @@ export function OnPluginStart(): void {
       pw.moveType = NONE;
       if (secs > 0) {
         const slot = p.slot;
-        delay(secs * 1000).then(() => {
+        const unfreeze = () => {
           const q = Player.fromSlot(slot); // re-resolve — the slot may have been reused
           if (q && q.pawn) q.pawn.moveType = WALK;
+        };
+        // delay() rejects when the timer queue is full. A timed freeze must still end: unfreeze
+        // now rather than leave the player frozen until an admin notices.
+        delay(secs * 1000).then(unfreeze, (e) => {
+          console.log(`[funcommands] freeze timer failed (${e}); unfreezing slot ${slot} now`);
+          unfreeze();
         });
       }
     }, true);
