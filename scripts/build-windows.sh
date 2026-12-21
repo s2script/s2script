@@ -4,8 +4,8 @@
 #   core: cargo xwin build --release --target x86_64-pc-windows-msvc  → s2script_core.dll (+ .dll.lib)
 #   shim: cmake with shim/cmake/windows-x64-clang-cl.cmake (clang-cl + lld-link) → s2script.dll
 #
-# Needs: rustup target x86_64-pc-windows-msvc, cargo-xwin, clang/clang-cl/lld-link/llvm-lib (18 or
-# 19), cmake, and llvm-readobj for the import checks. The MSVC CRT and Windows SDK come from xwin,
+# Needs: rustup target x86_64-pc-windows-msvc, cargo-xwin, clang/clang-cl/lld-link/llvm-lib/llvm-ar/
+# llvm-ranlib (18 or 19), cmake, and llvm-readobj for the import checks. The MSVC CRT and Windows SDK come from xwin,
 # which cargo-xwin splats into ~/.cache/cargo-xwin/xwin on first use (XWIN_DIR overrides).
 #
 #   scripts/build-windows.sh            # build core + shim, check imports, package
@@ -25,18 +25,20 @@ READOBJ="$(pick llvm-readobj-19 llvm-readobj-18 llvm-readobj)"
 [[ -n "$READOBJ" ]] || { echo "error: llvm-readobj not found" >&2; exit 1; }
 command -v cargo-xwin >/dev/null 2>&1 || { echo "error: cargo-xwin not found (cargo install --locked cargo-xwin)" >&2; exit 1; }
 
-# cargo-xwin drives clang-cl by its plain name; on a distro that only ships versioned binaries,
-# put unversioned links on PATH for this run.
-if ! command -v clang-cl >/dev/null 2>&1; then
-  shimbin="$PWD/build/win-toolbin"
+# cargo-xwin names its tools plainly (CC=clang-cl, linker lld-link, and from 0.24 AR=llvm-ar and
+# RANLIB=llvm-ranlib where it used to pass llvm-lib). A distro that only ships versioned binaries
+# has none of those names, so link whichever are missing onto PATH for this run. Each tool is
+# checked on its own: a box can have clang-cl and still lack llvm-ar.
+shimbin="$PWD/build/win-toolbin"
+rm -rf "$shimbin"
+for tool in clang-cl lld-link llvm-lib llvm-ar llvm-ranlib clang; do
+  command -v "$tool" >/dev/null 2>&1 && continue
+  real="$(pick "$tool-19" "$tool-18")"
+  [[ -n "$real" ]] || { echo "error: $tool (18 or 19) not found" >&2; exit 1; }
   mkdir -p "$shimbin"
-  for tool in clang-cl lld-link llvm-lib clang; do
-    real="$(pick "$tool-19" "$tool-18")"
-    [[ -n "$real" ]] || { echo "error: $tool (18 or 19) not found" >&2; exit 1; }
-    ln -sf "$(command -v "$real")" "$shimbin/$tool"
-  done
-  export PATH="$shimbin:$PATH"
-fi
+  ln -sf "$(command -v "$real")" "$shimbin/$tool"
+done
+if [[ -d "$shimbin" ]]; then export PATH="$shimbin:$PATH"; fi
 
 rustup target list --installed | grep -qx "$TARGET" || rustup target add "$TARGET"
 
