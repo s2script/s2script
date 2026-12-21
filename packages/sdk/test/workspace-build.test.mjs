@@ -18,7 +18,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +26,6 @@ import { fileURLToPath } from "node:url";
 import { openZip } from "./zip.mjs";
 import { buildPlugin } from "../src/build.ts";
 import { typecheckPlugin } from "../src/typecheck/typecheck.ts";
-import { ownConfigDir, lintPlugin } from "../src/lint/lint.ts";
 import { resolveSiblingContracts } from "../src/workspace/siblings.ts";
 import { loadWorkspace } from "../src/workspace/workspace.ts";
 import { preflightWorkspace, preflightProblems } from "../src/workspace/preflight.ts";
@@ -214,13 +213,16 @@ test("a non-workspace plugin with no copy still gets the ambient any stub (no TS
 });
 
 // ---------------------------------------------------------------------------
-// lint: the config search walks up to the workspace root (§5.3 item 3)
+// the build no longer reads a project's eslint.config.*
 // ---------------------------------------------------------------------------
 
-/** A throwaway workspace with a root flat config and one plugin containing a `debugger`. */
-function tempLintWorkspace({ marker, pluginName = "p" }) {
+test("an eslint.config.* in the plugin or at the workspace root does not affect the build", async () => {
+  // `s2s build` used to run ESLint with the project's own flat config when it found one. The
+  // residual rules are gate checks now and ESLint is not a dependency of the SDK, so a config —
+  // here one that would fail on the `debugger` statement, and could not even be loaded without
+  // ESLint installed — is simply not part of the build.
   const root = mkdtempSync(join(tmpdir(), "s2lint-"));
-  const pluginDir = join(root, "plugins", pluginName);
+  const pluginDir = join(root, "plugins", "p");
   mkdirSync(join(pluginDir, "src"), { recursive: true });
   writeFileSync(
     join(root, "package.json"),
@@ -230,54 +232,26 @@ function tempLintWorkspace({ marker, pluginName = "p" }) {
         private: true,
         version: "0.0.0",
         workspaces: ["plugins/*"],
-        ...(marker ? { s2script: { workspace: { plugins: ["plugins/*"] } } } : {}),
+        s2script: { workspace: { plugins: ["plugins/*"] } },
       },
       null,
       2,
     ),
   );
-  // Deliberately dependency-free: espree parses this TS file, so the config needs no parser.
-  writeFileSync(
-    join(root, "eslint.config.mjs"),
-    'export default [{ files: ["**/*.ts"], rules: { "no-debugger": "error" } }];\n',
-  );
+  const config = 'export default [{ files: ["**/*.ts"], rules: { "no-debugger": "error" } }];\n';
+  writeFileSync(join(root, "eslint.config.mjs"), config);
+  writeFileSync(join(pluginDir, "eslint.config.mjs"), config);
   writeFileSync(
     join(pluginDir, "package.json"),
     JSON.stringify({ name: "@fixture/lint-p", version: "0.0.0", main: "src/plugin.ts" }, null, 2),
   );
-  writeFileSync(join(pluginDir, "src", "plugin.ts"), "debugger;\nexport default {};\n");
-  return { root, pluginDir };
-}
-
-test("ownConfigDir finds a workspace-ROOT eslint config the old plugin-dir-only check missed", () => {
-  const { root, pluginDir } = tempLintWorkspace({ marker: true });
-  assert.equal(ownConfigDir(pluginDir), root);
-});
-
-test("ownConfigDir stops at the plugin dir outside a workspace (today's exact behaviour)", () => {
-  const { pluginDir } = tempLintWorkspace({ marker: false });
-  assert.equal(ownConfigDir(pluginDir), null, "no marker ⇒ no walk-up ⇒ the canonical config runs");
-});
-
-test("lintPlugin actually ENFORCES the workspace-root config (not a silent canonical fallback)", async () => {
-  const { pluginDir } = tempLintWorkspace({ marker: true });
-  // The own-config path never touches the ts.Program — the config governs resolution.
-  const r = await lintPlugin(pluginDir, null);
-  assert.equal(r.ok, false, "the root config's no-debugger must fire");
-  assert.match(r.output, /no-debugger/);
-});
-
-test("lintPlugin still enforces the own config when the plugin dir name is a glob metacharacter", async () => {
-  // A plugin scaffolded at e.g. `plugins/pl[ug]in` is an ordinary directory on disk but a bracket
-  // EXPRESSION to a glob matcher. Building the own-config target by embedding the absolute path
-  // into a pattern (`join(absDir, "**", "*.ts")`) turns `[ug]` into a character class instead of
-  // a literal name, the pattern matches zero files on this exact tree, and
-  // errorOnUnmatchedPattern:false means zero files is not an error — the gate would report green
-  // while linting nothing.
-  const { pluginDir } = tempLintWorkspace({ marker: true, pluginName: "pl[ug]in" });
-  const r = await lintPlugin(pluginDir, null);
-  assert.equal(r.ok, false, "the root config's no-debugger must still fire for a bracket-named dir");
-  assert.match(r.output, /no-debugger/);
+  writeFileSync(join(pluginDir, "src", "plugin.ts"), "debugger;\nexport function OnPluginStart(): void {}\n");
+  try {
+    const out = await buildPlugin(pluginDir, packagesDir);
+    assert.ok(out.endsWith(".s2sp"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // ---------------------------------------------------------------------------

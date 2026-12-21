@@ -26,7 +26,7 @@ CS2 gate (below). If Docker is not present in the VM, the last gate in `scripts/
 - Typecheck gate for every plugin/example: `bash scripts/check-plugins-typecheck.sh`.
 - New plugin: `node packages/sdk/dist/cli.js create <dir> --game cs2 --name <pkg>` then build it.
   `s2s build` externalizes `@s2script/*` (host-injected at runtime) and runs a strict `tsc`
-  typecheck + eslint gate before emitting the archive. For a plugin scaffolded OUTSIDE the repo
+  typecheck plus the residual-rule checks before emitting the archive. For a plugin scaffolded OUTSIDE the repo
   (e.g. under `/tmp`), `npm install` its `file:` deps with `--ignore-scripts` — the linked local
   `@s2script/sdk`'s `prepare` script otherwise trips `npm error ELOOP` — then `npm run build`.
   Inside the repo workspace, base plugins/examples resolve `@s2script/*` through the root

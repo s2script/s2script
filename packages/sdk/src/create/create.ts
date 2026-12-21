@@ -244,11 +244,11 @@ export function encode(input: string): string {
 const LIBRARY_TYPES = `export declare function encode(input: string): string;
 `;
 
-/** Aligned with packages/sdk's own eslint dependency — bump the two together. */
+/** The ESLint range a scaffold's own editor/CI lint installs. */
 export const ESLINT_RANGE = "^10.7.0";
 
 /** A standalone plugin's own eslint.config.mjs. A workspace member writes NONE of this — one root
- *  config covers every plugin (lint.ts searches upward to the workspace root, spec §5.3 item 3) —
+ *  config covers every plugin (ESLint itself searches upward to the workspace root) —
  *  so `create/workspace.ts` reuses this same content for the ROOT's config instead of duplicating it. */
 export function eslintConfig(): string {
   return `import s2script from "@s2script/eslint-plugin";
