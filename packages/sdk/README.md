@@ -62,6 +62,27 @@ vendors its code and types rather than adding an npm dependency (see
 [`examples/library-package`](../../examples/library-package) +
 [`library-consumer`](../../examples/library-consumer)).
 
+## Linting
+
+`s2s build` runs its own safety checks after the typecheck and needs no linter. For editor and
+CI feedback, a scaffolded project lints with [oxlint](https://oxc.rs/docs/guide/usage/linter):
+`create` writes an `.oxlintrc.json` with the recommended s2script rule list, adds `oxlint` and
+`oxlint-tsgolint` (the type-aware backend) as devDependencies, and adds a `lint` script.
+
+```bash
+npm run lint        # oxlint, using .oxlintrc.json
+```
+
+The recommended list keeps oxlint's default correctness rules and makes these errors:
+`typescript/no-floating-promises`, `typescript/no-misused-promises`, `typescript/await-thenable`,
+and `no-unused-vars` (off in test files). It turns off `typescript/unbound-method`,
+`unicorn/no-new-array`, `unicorn/no-useless-spread` and `no-control-regex`. A workspace has one
+`.oxlintrc.json` at its root; member plugins find it by oxlint's upward search.
+
+To add it to an existing project, install `oxlint` and `oxlint-tsgolint`, copy the
+`.oxlintrc.json` from a fresh scaffold, and remove `eslint.config.*`, `eslint` and
+`@s2script/eslint-plugin`. That package is retired; the rules it carried run inside `s2s build`.
+
 ## Workspaces
 
 A directory whose root `package.json` carries an `s2script.workspace.plugins` glob list — next to

@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isPackagesDir } from "../packages-resolve.ts";
 import { sharedCompilerOptionsJson } from "../tsconfig-shared.ts";
+import { oxlintDevDeps, oxlintrcJson } from "../lint/oxlint-recommended.ts";
 import * as ui from "../ui/ui.ts";
 import type { PackageKind } from "../build-library.ts";
 
@@ -37,7 +38,7 @@ export interface CreateOptions {
   /**
    * Set by the CLI (spec §8) when `s2s create <name>` runs inside a detected workspace: `path`,
    * if given, is then a bare plugin SLUG under `plugins/` — never a path relative to cwd — and the
-   * scaffold is minimal (no devDependencies, no per-plugin eslint config, a tsconfig extending the
+   * scaffold is minimal (no devDependencies, no per-plugin oxlint config, a tsconfig extending the
    * root's). `createPlugin` never derives this from `process.cwd()` itself: the CLI is the only
    * caller with a real ambient cwd, so every other caller (tests, library use) stays fully
    * deterministic over its explicit options.
@@ -155,9 +156,9 @@ function assertInstall(v: string | undefined): InstallChoice | undefined {
  *  `create/workspace.ts` can compute the same set for a workspace root's devDependencies. */
 export function createPackageNames(game: GameChoice): string[] {
   if (game === "cs2") {
-    return ["sdk", "cs2", "eslint-plugin"];
+    return ["sdk", "cs2"];
   }
-  return ["sdk", "eslint-plugin"];
+  return ["sdk"];
 }
 
 /** Resolve a published package's current version from the registry, as a caret range.
@@ -190,8 +191,20 @@ export function registryDevDeps(
   return deps;
 }
 
-/** Exported so `create/workspace.ts` makes the identical in-tree-vs-registry decision at the root. */
+/** True when `packagesDir` is an INSTALL's `node_modules/@s2script`, not a monorepo checkout's
+ *  `packages/`. The two have the same shape (packages-resolve.ts's `isPackagesDir` accepts both,
+ *  which is right for typechecking), but only a checkout may be written into a scaffold as a
+ *  `file:` dependency: an install's path is machine-local and, under `npx`, a cache directory
+ *  that will not exist next time. */
+export function isInstalledPackagesDir(packagesDir: string): boolean {
+  return resolve(packagesDir).split(/[\\/]/).includes("node_modules");
+}
+
+/** Exported so `create/workspace.ts` makes the identical in-tree-vs-registry decision at the root.
+ *  Returns undefined — meaning "use the registry" — unless `packagesDir` is a monorepo checkout
+ *  holding every package the scaffold needs. */
 export function fileDevDeps(packagesDir: string, game: GameChoice): Record<string, string> | undefined {
+  if (isInstalledPackagesDir(packagesDir)) return undefined;
   const deps: Record<string, string> = {};
   for (const n of createPackageNames(game)) {
     const abs = join(packagesDir, n);
@@ -244,19 +257,18 @@ export function encode(input: string): string {
 const LIBRARY_TYPES = `export declare function encode(input: string): string;
 `;
 
-/** The ESLint range a scaffold's own editor/CI lint installs. */
-export const ESLINT_RANGE = "^10.7.0";
+/** A standalone project's own `.oxlintrc.json`: the SDK's one recommended rule list
+ *  (lint/oxlint-recommended.ts), which the oxlint editor extension and `npm run lint` both read.
+ *  A workspace member writes NONE of this — oxlint searches upward, so the root's config covers
+ *  every plugin — and `create/workspace.ts` writes this same content at the ROOT instead. */
+export function oxlintConfig(): string {
+  return oxlintrcJson();
+}
 
-/** A standalone plugin's own eslint.config.mjs. A workspace member writes NONE of this — one root
- *  config covers every plugin (ESLint itself searches upward to the workspace root) —
- *  so `create/workspace.ts` reuses this same content for the ROOT's config instead of duplicating it. */
-export function eslintConfig(): string {
-  return `import s2script from "@s2script/eslint-plugin";
-
-// The SAME pinned rules \`s2s build\` enforces — the editor's ESLint extension picks this up,
-// so a violation is a red squiggle before you ever build (green editor => green build).
-export default s2script.configs.recommended({ tsconfigRootDir: import.meta.dirname });
-`;
+/** The scripts every scaffold that carries its own devDependencies gets. `lint` is separate from
+ *  `build` on purpose: `s2s build` runs its own safety checks and never needs oxlint installed. */
+export function scaffoldScripts(): Record<string, string> {
+  return { build: "s2s build .", lint: "oxlint" };
 }
 
 function tsconfigJson(): string {
@@ -295,7 +307,7 @@ function workspaceTsconfigJson(targetPath: string, workspaceRoot: string): strin
 
 /** A workspace member's MINIMAL package.json (spec §8): no devDependencies at all — they live at
  *  the root and are hoisted to a single `node_modules` npm workspaces already share — and no
- *  eslint field, since the root's `eslint.config.mjs` covers every member (§5.3 item 3). */
+ *  `lint` script, since the root's `.oxlintrc.json` and `npm run lint` cover every member. */
 function minimalPackageJsonContent(name: string): string {
   return (
     JSON.stringify(
@@ -323,7 +335,7 @@ function packageJsonContent(
   const fileDeps = localPackagesDir ? fileDevDeps(localPackagesDir, game) : undefined;
   const devDependencies: Record<string, string> = {
     ...(fileDeps ?? registryDevDeps(game, version)),
-    eslint: ESLINT_RANGE,
+    ...oxlintDevDeps(),
   };
   return (
     JSON.stringify(
@@ -332,9 +344,7 @@ function packageJsonContent(
         version: "0.1.0",
         private: true,
         main: "src/plugin.ts",
-        scripts: {
-          build: "s2s build .",
-        },
+        scripts: scaffoldScripts(),
         devDependencies,
       },
       null,
@@ -366,7 +376,7 @@ function libraryPackageJsonContent(
   const fileDeps = localPackagesDir ? fileDevDeps(localPackagesDir, game) : undefined;
   const devDependencies: Record<string, string> = {
     ...(fileDeps ?? registryDevDeps(game, version)),
-    eslint: ESLINT_RANGE,
+    ...oxlintDevDeps(),
   };
   return (
     JSON.stringify(
@@ -375,9 +385,7 @@ function libraryPackageJsonContent(
         version: "0.1.0",
         main: "src/index.ts",
         types: "src/index.d.ts",
-        scripts: {
-          build: "s2s build .",
-        },
+        scripts: scaffoldScripts(),
         s2script: { kind: "library" },
         devDependencies,
       },
@@ -398,11 +406,11 @@ dist/
 `;
 }
 
-/** In-tree dev without a real install (`file:` devDeps + `--no-install`): the scaffold's own
- *  `eslint.config.mjs` is a real ESM module that Node resolves with genuine module resolution
- *  (unlike the typecheck gate's in-memory `paths` override), so it needs a real
- *  `node_modules/@s2script` to find `@s2script/eslint-plugin` even without running `npm install`.
- *  A single directory symlink to the monorepo `packages/` mirrors what an install would produce. */
+/** In-tree dev without a real install (`file:` devDeps + `--no-install`): the scaffold's
+ *  tsconfig.json includes `node_modules/@s2script/sdk/globals.d.ts`, which an editor resolves on
+ *  disk (unlike the typecheck gate's in-memory `paths` override), so it needs a real
+ *  `node_modules/@s2script` even without running `npm install`. A single directory symlink to the
+ *  monorepo `packages/` mirrors what an install would produce. */
 function linkLocalPackagesForNoInstall(targetPath: string, localPackagesDir: string): void {
   const nm = join(targetPath, "node_modules");
   mkdirSync(nm, { recursive: true });
@@ -430,7 +438,7 @@ function runInstall(dir: string, pm: InstallChoice): void {
  *
  * Workspace mode (`opts.workspaceRoot` set, spec §8): `opts.path`, if given, is a bare plugin
  * SLUG under `plugins/` rather than a directory relative to cwd, and the scaffold written is
- * minimal — no devDependencies (they live at the root), no per-plugin eslint config, a
+ * minimal — no devDependencies (they live at the root), no per-plugin oxlint config, a
  * tsconfig.json extending the root's `tsconfig.base.json`. This function never inspects
  * `process.cwd()` to decide it is "inside" a workspace; the CLI does that (the only caller with a
  * real ambient cwd) and passes the root down, so every other caller stays fully deterministic.
@@ -575,7 +583,7 @@ export async function createPlugin(opts: CreateOptions = {}): Promise<CreateResu
       join(finalTargetPath, "tsconfig.json"),
       workspaceTsconfigJson(finalTargetPath, workspaceRoot),
     );
-    // No eslint.config.mjs here: the root's own covers every member (spec §5.3 item 3).
+    // No .oxlintrc.json here: oxlint searches upward, so the root's own covers every member.
   } else if (kind === "library") {
     const version = readCliVersion();
     writeFileSync(
@@ -583,7 +591,7 @@ export async function createPlugin(opts: CreateOptions = {}): Promise<CreateResu
       libraryPackageJsonContent(name, game, version, localPackagesDir),
     );
     writeFileSync(join(finalTargetPath, "tsconfig.json"), tsconfigJson());
-    writeFileSync(join(finalTargetPath, "eslint.config.mjs"), eslintConfig());
+    writeFileSync(join(finalTargetPath, ".oxlintrc.json"), oxlintConfig());
   } else {
     const version = readCliVersion();
     writeFileSync(
@@ -591,7 +599,7 @@ export async function createPlugin(opts: CreateOptions = {}): Promise<CreateResu
       packageJsonContent(name, game, version, localPackagesDir),
     );
     writeFileSync(join(finalTargetPath, "tsconfig.json"), tsconfigJson());
-    writeFileSync(join(finalTargetPath, "eslint.config.mjs"), eslintConfig());
+    writeFileSync(join(finalTargetPath, ".oxlintrc.json"), oxlintConfig());
   }
   if (kind === "library") {
     writeFileSync(join(finalTargetPath, "src", "index.ts"), LIBRARY_ENTRY);
@@ -610,7 +618,7 @@ export async function createPlugin(opts: CreateOptions = {}): Promise<CreateResu
         done: () => `Installed dependencies (${pm})`,
       });
       installed = true;
-    } else if (localPackagesDir) {
+    } else if (localPackagesDir && !isInstalledPackagesDir(localPackagesDir)) {
       linkLocalPackagesForNoInstall(finalTargetPath, localPackagesDir);
     }
   }

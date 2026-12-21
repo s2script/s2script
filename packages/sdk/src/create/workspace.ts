@@ -2,8 +2,8 @@
  * `s2s create --workspace <dir>` — scaffold a workspace ROOT (design spec 2026-07-27 §8): a
  * directory holding several plugins that build and publish together. This is deliberately a
  * separate function from `createPlugin` (create.ts) — a root and a plugin are different things
- * with different files — but it reuses create.ts's content generators (`eslintConfig`,
- * `gitignore`, `registryDevDeps`/`fileDevDeps`, `ESLINT_RANGE`, `readCliVersion`,
+ * with different files — but it reuses create.ts's content generators (`oxlintConfig`,
+ * `gitignore`, `registryDevDeps`/`fileDevDeps`, `readCliVersion`,
  * `slugifyBasename`) rather than duplicating them, so the two scaffolds can never drift on the
  * parts they share.
  *
@@ -17,17 +17,17 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   assertEmptyTarget,
-  eslintConfig,
   fileDevDeps,
   findLocalPackagesDir,
   gitignore,
   readCliVersion,
   registryDevDeps,
+  oxlintConfig,
   slugifyBasename,
-  ESLINT_RANGE,
 } from "./create.ts";
 import type { GameChoice } from "./create.ts";
 import { sharedCompilerOptionsJson } from "../tsconfig-shared.ts";
+import { oxlintDevDeps } from "../lint/oxlint-recommended.ts";
 import { findWorkspaceRoot } from "../workspace/workspace.ts";
 import * as ui from "../ui/ui.ts";
 
@@ -65,7 +65,7 @@ function rootDevDependencies(version: string, localPackagesDir: string | undefin
   const fileDeps = localPackagesDir ? fileDevDeps(localPackagesDir, ROOT_DEFAULT_GAME) : undefined;
   return {
     ...(fileDeps ?? registryDevDeps(ROOT_DEFAULT_GAME, version)),
-    eslint: ESLINT_RANGE,
+    ...oxlintDevDeps(),
     "@changesets/cli": CHANGESETS_CLI_RANGE,
   };
 }
@@ -87,6 +87,9 @@ function rootPackageJsonContent(
         // The ONLY thing that makes this directory a workspace root (spec §4.1) — its presence,
         // not its contents, is what `findWorkspaceRoot` looks for.
         s2script: { workspace: { plugins: ["plugins/*"] } },
+        // One lint for the whole workspace: oxlint walks every member from the root and each
+        // member finds the root's `.oxlintrc.json` by searching upward.
+        scripts: { lint: "oxlint" },
         devDependencies: rootDevDependencies(version, localPackagesDir),
       },
       null,
@@ -121,7 +124,7 @@ function changesetConfigJson(): string {
 
 /**
  * Scaffold a workspace root: `package.json` (both `workspaces` and `s2script.workspace`),
- * `tsconfig.base.json`, a root `eslint.config.mjs`, `.changeset/config.json`, `.gitignore`, and
+ * `tsconfig.base.json`, a root `.oxlintrc.json`, `.changeset/config.json`, `.gitignore`, and
  * empty `plugins/` and `packages/` directories (spec §8). Interactive when stdin is a TTY and
  * `--yes` is not set.
  */
@@ -175,7 +178,7 @@ export async function createWorkspace(
   mkdirSync(join(targetPath, ".changeset"), { recursive: true });
   writeFileSync(join(targetPath, "package.json"), rootPackageJsonContent(name, version, localPackagesDir));
   writeFileSync(join(targetPath, "tsconfig.base.json"), tsconfigBaseJson());
-  writeFileSync(join(targetPath, "eslint.config.mjs"), eslintConfig());
+  writeFileSync(join(targetPath, ".oxlintrc.json"), oxlintConfig());
   writeFileSync(join(targetPath, ".changeset", "config.json"), changesetConfigJson());
   writeFileSync(join(targetPath, ".gitignore"), gitignore());
 

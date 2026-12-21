@@ -11,7 +11,12 @@ import {
 } from "../src/packages-resolve.ts";
 import { typecheckPlugin } from "../src/typecheck/typecheck.ts";
 import { buildPlugin, buildPackage } from "../src/build.ts";
-import { createPlugin, versionSpecFrom, registryDevDeps } from "../src/create/create.ts";
+import { createPlugin, versionSpecFrom, registryDevDeps, fileDevDeps } from "../src/create/create.ts";
+import {
+  OXLINT_VERSION,
+  OXLINT_TSGOLINT_VERSION,
+  recommendedOxlintConfig,
+} from "../src/lint/oxlint-recommended.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..", "..");
@@ -114,19 +119,30 @@ test("create --yes scaffolds a CS2 plugin that typechecks against monorepo packa
   assert.equal(pkg.devDependencies["@s2script/cli"], undefined);
   assert.match(pkg.devDependencies["@s2script/sdk"], /^file:/);
   assert.match(pkg.devDependencies["@s2script/cs2"], /^file:/);
-  assert.match(pkg.devDependencies["@s2script/eslint-plugin"], /^file:/);
-  assert.ok(pkg.devDependencies.eslint);
-  assert.ok(existsSync(join(tmp, "eslint.config.mjs")));
+  // The scaffold lints with oxlint: the SDK's one recommended rule list in .oxlintrc.json, the
+  // two pinned packages that run it, and a `lint` script. Nothing ESLint is left.
+  assert.deepEqual(
+    Object.keys(pkg.devDependencies).filter((d) => /eslint/.test(d)),
+    [],
+  );
+  assert.equal(pkg.devDependencies.oxlint, OXLINT_VERSION);
+  assert.equal(pkg.devDependencies["oxlint-tsgolint"], OXLINT_TSGOLINT_VERSION);
+  assert.deepEqual(pkg.scripts, { build: "s2s build .", lint: "oxlint" });
+  assert.ok(!existsSync(join(tmp, "eslint.config.mjs")));
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(tmp, ".oxlintrc.json"), "utf8")),
+    recommendedOxlintConfig(),
+  );
 
   // Typecheck with explicit monorepo packagesDir (no node_modules install)
   const tc = typecheckPlugin(tmp, { packagesDir });
   assert.equal(tc.ok, true, JSON.stringify(tc.diagnostics));
 
-  // The scaffolded eslint.config.mjs imports "@s2script/eslint-plugin" as a real ESM bare
-  // specifier — unlike typecheck's in-memory `paths` override, ESLint's own config loader uses
-  // real Node module resolution. createPlugin (--no-install, in-tree file: deps) already links
-  // node_modules/@s2script -> the monorepo packages/ dir for exactly this reason.
-  assert.ok(existsSync(join(tmp, "node_modules", "@s2script", "eslint-plugin")));
+  // The scaffolded tsconfig.json includes node_modules/@s2script/sdk/globals.d.ts, which an
+  // editor resolves on disk — unlike typecheck's in-memory `paths` override. createPlugin
+  // (--no-install, in-tree file: deps) links node_modules/@s2script -> the monorepo packages/
+  // dir for exactly this reason.
+  assert.ok(existsSync(join(tmp, "node_modules", "@s2script", "sdk", "globals.d.ts")));
 
   const out = await buildPlugin(tmp, packagesDir);
   assert.match(out, /\.s2sp$/);
@@ -214,23 +230,36 @@ test("versionSpecFrom carets a clean semver and degrades to latest on any failur
 test("registryDevDeps pins sdk to the CLI version and resolves other packages live", () => {
   const resolve = (pkg) => {
     if (pkg === "@s2script/cs2") return "^0.5.0";
-    if (pkg === "@s2script/eslint-plugin") return "^0.9.0";
     return "latest";
   };
   const deps = registryDevDeps("cs2", "0.1.0", resolve);
   // sdk stays tied to the CLI's own version...
   assert.equal(deps["@s2script/sdk"], "^0.1.0");
-  // ...but cs2/eslint-plugin are whatever the registry resolver returned — NOT ^0.1.0 (the bug).
+  // ...but cs2 is whatever the registry resolver returned — NOT ^0.1.0 (the bug).
   assert.equal(deps["@s2script/cs2"], "^0.5.0");
-  assert.equal(deps["@s2script/eslint-plugin"], "^0.9.0");
+  assert.deepEqual(Object.keys(deps).sort(), ["@s2script/cs2", "@s2script/sdk"]);
 });
 
-test("registryDevDeps for game=none includes the sdk and eslint-plugin", () => {
-  const deps = registryDevDeps("none", "0.1.0", (pkg) =>
-    pkg === "@s2script/eslint-plugin" ? "^0.9.0" : "unused",
-  );
-  assert.deepEqual(deps, {
-    "@s2script/sdk": "^0.1.0",
-    "@s2script/eslint-plugin": "^0.9.0",
-  });
+test("registryDevDeps for game=none is the sdk alone", () => {
+  const deps = registryDevDeps("none", "0.1.0", () => "unused");
+  assert.deepEqual(deps, { "@s2script/sdk": "^0.1.0" });
+});
+
+test("fileDevDeps links a monorepo checkout but never an install's node_modules/@s2script", () => {
+  // A published CLI sits at node_modules/@s2script/sdk/dist/cli.js, and node_modules/@s2script
+  // has the same shape as the monorepo packages/ tree. A scaffold must not record that path as a
+  // `file:` dependency: it is machine-local, and under npx it is a cache directory.
+  const root = join(tmpdir(), `s2-filedeps-${Date.now()}`);
+  const installed = join(root, "node_modules", "@s2script");
+  const checkout = join(root, "repo", "packages");
+  for (const base of [installed, checkout]) {
+    mkdirSync(join(base, "sdk"), { recursive: true });
+    writeFileSync(join(base, "sdk", "package.json"), "{}");
+    writeFileSync(join(base, "sdk", "globals.d.ts"), "");
+  }
+  assert.equal(fileDevDeps(installed, "none"), undefined);
+  assert.deepEqual(fileDevDeps(checkout, "none"), { "@s2script/sdk": `file:${join(checkout, "sdk")}` });
+  // A checkout missing a package the scaffold needs still falls back to the registry.
+  assert.equal(fileDevDeps(checkout, "cs2"), undefined);
+  rmSync(root, { recursive: true, force: true });
 });
