@@ -1,7 +1,8 @@
 // Doc-coverage analyzer for the author-facing .d.ts stubs (the intellisense surface).
 // Flags every exported symbol / member lacking its OWN /** */ doc comment.
 // The per-file banner (a /** at file offset 0) does NOT satisfy a symbol.
-import ts from "typescript5";
+import * as ts from "typescript/ast";
+import { parseSource } from "../tsparse.ts";
 import { readFileSync } from "node:fs";
 
 export interface Gap {
@@ -12,7 +13,7 @@ export interface Gap {
 }
 
 function hasExportMod(node: ts.Node): boolean {
-  const mods = ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined;
+  const mods = ts.canHaveModifiers(node) ? node.modifiers : undefined;
   return !!mods?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
 }
 
@@ -23,7 +24,7 @@ function memberName(node: ts.Node): string | null {
 }
 
 export function analyzeSource(fileName: string, text: string): Gap[] {
-  const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, /*setParentNodes*/ true);
+  const sf = parseSource(fileName, text);
   const gaps: Gap[] = [];
 
   // Banner = a /** leading the first statement that starts at file offset 0.
@@ -45,7 +46,7 @@ export function analyzeSource(fileName: string, text: string): Gap[] {
         r.pos !== bannerPos,
     );
 
-  const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+  const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const flag = (node: ts.Node, name: string, kind: string) => {
     if (!hasOwnDoc(node)) gaps.push({ file: fileName, line: lineOf(node), symbol: name, kind });
   };
@@ -61,7 +62,7 @@ export function analyzeSource(fileName: string, text: string): Gap[] {
         case ts.SyntaxKind.SetAccessor:
         case ts.SyntaxKind.EnumMember: {
           const nm = memberName(m);
-          if (nm) flag(m, nm, ts.SyntaxKind[m.kind]);
+          if (nm) flag(m, nm, ts.formatSyntaxKind(m.kind));
           break;
         }
         default:

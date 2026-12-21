@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript5";
+import { configOptions, format, typecheck } from "./ts-check.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -42,18 +42,6 @@ export function OnMapStart(): void {
 }
 `;
   const filename = join(root, "hud-api-contract-example.ts");
-  const configFile = ts.readConfigFile(join(root, "tsconfig.base.json"), ts.sys.readFile);
-  const config = ts.parseJsonConfigFileContent(configFile.config, ts.sys, root);
-  const host = ts.createCompilerHost(config.options);
-  const getSourceFile = host.getSourceFile.bind(host);
-  host.getSourceFile = (name, languageVersion, ...args) => name === filename
-    ? ts.createSourceFile(name, source, languageVersion, true)
-    : getSourceFile(name, languageVersion, ...args);
-  const program = ts.createProgram([filename, join(root, "packages/sdk/globals.d.ts")], config.options, host);
-  const diagnostics = ts.getPreEmitDiagnostics(program);
-  assert.equal(diagnostics.length, 0, ts.formatDiagnostics(diagnostics, {
-    getCurrentDirectory: () => root,
-    getCanonicalFileName: name => name,
-    getNewLine: () => "\n",
-  }));
+  const options = configOptions(join(root, "tsconfig.base.json"));
+  assert.equal(format(typecheck([filename, join(root, "packages/sdk/globals.d.ts")], options, { [filename]: source })), "");
 });

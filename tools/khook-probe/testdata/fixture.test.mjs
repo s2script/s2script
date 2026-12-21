@@ -2,14 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'node:test';
-import ts from 'typescript5';
+import { transpileToCommonJs } from '../../../packages/sdk/src/tsparse.ts';
 
 const fixturePath = new URL('../../../examples/khook-acceptance/src/plugin.ts', import.meta.url);
 const source = fs.readFileSync(fixturePath, 'utf8');
-const compiled = ts.transpileModule(source, {
-  reportDiagnostics: true,
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-});
+const compiled = transpileToCommonJs(source);
 const ARTIFACT = 'a'.repeat(64);
 const REVISION = 'b'.repeat(40);
 

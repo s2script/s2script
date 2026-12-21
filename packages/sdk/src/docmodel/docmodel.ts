@@ -3,7 +3,8 @@
 // (banner, per-symbol signature + summary + @param/@returns/@throws/@example) so the
 // website can generate its module reference from the shipped types — the single source
 // of truth — instead of a hand-curated list that drifts.
-import ts from "typescript5";
+import * as ts from "typescript/ast";
+import { parseSource } from "../tsparse.ts";
 import { readFileSync } from "node:fs";
 
 export type SymbolKind =
@@ -45,9 +46,8 @@ export interface ModuleDoc {
 }
 
 /** Flatten a JSDoc comment (string, or a mix of text + `{@link}` nodes) to plain prose. */
-function commentToString(comment: string | ts.NodeArray<ts.JSDocComment> | undefined): string {
+function commentToString(comment: ts.NodeArray<ts.JSDocComment> | undefined): string {
   if (comment === undefined) return "";
-  if (typeof comment === "string") return comment.trim();
   return comment
     .map((part) => {
       if (ts.isJSDocLink(part) || ts.isJSDocLinkCode(part) || ts.isJSDocLinkPlain(part)) {
@@ -55,7 +55,8 @@ function commentToString(comment: string | ts.NodeArray<ts.JSDocComment> | undef
         const tail = part.text ?? "";
         return (name + tail).trim();
       }
-      return part.text;
+      // TypeScript 7 leaves a `{@link X}` written inside a code span as text; flatten it the same way.
+      return part.text.replace(/\{@link(?:code|plain)?\s+([^}]*)\}/g, "$1");
     })
     .join("")
     .trim();
@@ -101,36 +102,36 @@ function tagsOf(node: ts.Node): Tagged {
   return out;
 }
 
-function paramsText(node: ts.SignatureDeclarationBase, sf: ts.SourceFile): string {
-  const ps = node.parameters.map((p) => p.getText(sf));
+function paramsText(node: ts.SignatureDeclaration): string {
+  const ps = node.parameters.map((p) => p.getText());
   return "(" + ps.join(", ") + ")";
 }
 
 function readonlyPrefix(node: ts.Node): string {
-  const mods = ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined;
+  const mods = ts.canHaveModifiers(node) ? node.modifiers : undefined;
   return mods?.some((m) => m.kind === ts.SyntaxKind.ReadonlyKeyword) ? "readonly " : "";
 }
 
 /** Build a clean, source-faithful signature string for a leaf member/declaration. */
-function signatureOf(node: ts.Node, name: string, sf: ts.SourceFile): string {
-  if (ts.isFunctionDeclaration(node) || ts.isMethodSignature(node) || ts.isMethodDeclaration(node)) {
-    const ret = node.type ? ": " + node.type.getText(sf) : "";
+function signatureOf(node: ts.Node, name: string): string {
+  if (ts.isFunctionDeclaration(node) || ts.isMethodSignatureDeclaration(node) || ts.isMethodDeclaration(node)) {
+    const ret = node.type ? ": " + node.type.getText() : "";
     // Type parameters are part of the contract: `create<const ButtonId …>` is what makes literal
     // button ids typecheck, so a signature without them misdescribes the API.
-    const tps = node.typeParameters ? "<" + node.typeParameters.map((t) => t.getText(sf)).join(", ") + ">" : "";
-    return name + tps + paramsText(node, sf) + ret;
+    const tps = node.typeParameters ? "<" + node.typeParameters.map((t) => t.getText()).join(", ") + ">" : "";
+    return name + tps + paramsText(node) + ret;
   }
   if (ts.isGetAccessorDeclaration(node)) {
-    const ret = node.type ? ": " + node.type.getText(sf) : "";
+    const ret = node.type ? ": " + node.type.getText() : "";
     return "get " + name + "()" + ret;
   }
-  if (ts.isPropertySignature(node) || ts.isPropertyDeclaration(node)) {
-    const opt = node.questionToken ? "?" : "";
-    const ty = node.type ? node.type.getText(sf) : "unknown";
+  if (ts.isPropertySignatureDeclaration(node) || ts.isPropertyDeclaration(node)) {
+    const opt = node.postfixToken?.kind === ts.SyntaxKind.QuestionToken ? "?" : "";
+    const ty = node.type ? node.type.getText() : "unknown";
     return readonlyPrefix(node) + name + opt + ": " + ty;
   }
   if (ts.isEnumMember(node)) {
-    return node.initializer ? name + " = " + node.initializer.getText(sf) : name;
+    return node.initializer ? name + " = " + node.initializer.getText() : name;
   }
   return name; // containers (interface/class/enum/const/type) — the kind badge carries the rest
 }
@@ -156,20 +157,20 @@ function memberKind(node: ts.Node): SymbolKind {
   }
 }
 
-function buildMember(node: ts.Node, sf: ts.SourceFile): SymbolDoc | null {
+function buildMember(node: ts.Node): SymbolDoc | null {
   const nm = memberName(node);
   if (!nm) return null;
   const doc: SymbolDoc = {
     name: nm,
     kind: memberKind(node),
-    signature: signatureOf(node, nm, sf),
+    signature: signatureOf(node, nm),
     summary: summaryOf(node),
     ...tagsOf(node),
   };
   return doc;
 }
 
-function walkMembers(members: ts.NodeArray<ts.Node>, sf: ts.SourceFile): SymbolDoc[] {
+function walkMembers(members: ts.NodeArray<ts.Node>): SymbolDoc[] {
   const out: SymbolDoc[] = [];
   for (const m of members) {
     switch (m.kind) {
@@ -179,7 +180,7 @@ function walkMembers(members: ts.NodeArray<ts.Node>, sf: ts.SourceFile): SymbolD
       case ts.SyntaxKind.MethodDeclaration:
       case ts.SyntaxKind.GetAccessor:
       case ts.SyntaxKind.EnumMember: {
-        const d = buildMember(m, sf);
+        const d = buildMember(m);
         if (d) out.push(d);
         break;
       }
@@ -191,7 +192,7 @@ function walkMembers(members: ts.NodeArray<ts.Node>, sf: ts.SourceFile): SymbolD
 }
 
 function hasExportMod(node: ts.Node): boolean {
-  const mods = ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined;
+  const mods = ts.canHaveModifiers(node) ? node.modifiers : undefined;
   return !!mods?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
 }
 
@@ -225,7 +226,7 @@ function bannerOf(sf: ts.SourceFile, text: string): string {
 }
 
 export function extractModule(fileName: string, text: string): ModuleDoc {
-  const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, /*setParentNodes*/ true);
+  const sf = parseSource(fileName, text);
   const exports: SymbolDoc[] = [];
 
   for (const st of sf.statements) {
@@ -237,7 +238,7 @@ export function extractModule(fileName: string, text: string): ModuleDoc {
         signature: st.name.text,
         summary: summaryOf(st),
         ...tagsOf(st),
-        members: walkMembers(st.members, sf),
+        members: walkMembers(st.members),
       });
     } else if (ts.isClassDeclaration(st) && st.name) {
       exports.push({
@@ -246,7 +247,7 @@ export function extractModule(fileName: string, text: string): ModuleDoc {
         signature: st.name.text,
         summary: summaryOf(st),
         ...tagsOf(st),
-        members: walkMembers(st.members, sf),
+        members: walkMembers(st.members),
       });
     } else if (ts.isEnumDeclaration(st)) {
       exports.push({
@@ -255,10 +256,10 @@ export function extractModule(fileName: string, text: string): ModuleDoc {
         signature: st.name.text,
         summary: summaryOf(st),
         ...tagsOf(st),
-        members: walkMembers(st.members, sf),
+        members: walkMembers(st.members),
       });
     } else if (ts.isTypeAliasDeclaration(st)) {
-      const members = ts.isTypeLiteralNode(st.type) ? walkMembers(st.type.members, sf) : undefined;
+      const members = ts.isTypeLiteralNode(st.type) ? walkMembers(st.type.members) : undefined;
       exports.push({
         name: st.name.text,
         kind: "type",
@@ -271,7 +272,7 @@ export function extractModule(fileName: string, text: string): ModuleDoc {
       exports.push({
         name: st.name.text,
         kind: "function",
-        signature: signatureOf(st, st.name.text, sf),
+        signature: signatureOf(st, st.name.text),
         summary: summaryOf(st),
         ...tagsOf(st),
       });
@@ -281,7 +282,7 @@ export function extractModule(fileName: string, text: string): ModuleDoc {
       const stTags = tagsOf(st);
       for (const d of st.declarationList.declarations) {
         if (!ts.isIdentifier(d.name)) continue;
-        const members = d.type && ts.isTypeLiteralNode(d.type) ? walkMembers(d.type.members, sf) : undefined;
+        const members = d.type && ts.isTypeLiteralNode(d.type) ? walkMembers(d.type.members) : undefined;
         exports.push({
           name: d.name.text,
           kind: "const",

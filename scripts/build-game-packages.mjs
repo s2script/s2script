@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript5";
 import { stripJsonComments } from "../packages/sdk/src/gamedata/jsonc.ts";
+import { ast as ts, parseSource } from "../packages/sdk/src/tsparse.ts";
 import { parseFunctionFile } from "../packages/sdk/src/engine-functions/parse.ts";
 import { normalizeFunctions } from "../packages/sdk/src/engine-functions/normalize.ts";
 import { engineFunctionsArchive, engineFunctionsManifest } from "../packages/sdk/src/engine-functions/archive.ts";
@@ -34,8 +34,8 @@ function parseJsonc(file, uniqueKeys = false) {
 }
 
 function rejectDuplicateKeys(path, text) {
-  const ast = ts.parseJsonText(path, text);
-  if (ast.parseDiagnostics?.length) throw new Error(`${path}: invalid JSON`);
+  // Malformed input that still parses as an object fails in JSON.parse, which the caller runs next.
+  const ast = parseSource(path, text, "json");
   const visit = node => {
     if (ts.isObjectLiteralExpression(node)) {
       const seen = new Set();
@@ -46,7 +46,7 @@ function rejectDuplicateKeys(path, text) {
         seen.add(property.name.text);
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(ast);
 }

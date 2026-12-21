@@ -19,7 +19,7 @@
  *       node --experimental-strip-types scripts/sync-phrase-types.mjs --check   # exit 1 if stale
  */
 import { readdirSync, existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
-import ts from "typescript5";
+import { ast as ts, parseSource } from "../packages/sdk/src/tsparse.ts";
 import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -102,7 +102,7 @@ function declaredSets(srcDir) {
       if (e.isDirectory()) { walkDir(full); continue; }
       if (!/\.(ts|mts|js|mjs)$/.test(e.name)) continue;
       if (e.name.endsWith(".d.ts")) continue;
-      const sf = ts.createSourceFile(full, readFileSync(full, "utf8"), ts.ScriptTarget.Latest, false);
+      const sf = parseSource(full, readFileSync(full, "utf8"));
       const visit = (node) => {
         if (
           ts.isCallExpression(node) &&
@@ -113,12 +113,12 @@ function declaredSets(srcDir) {
           const fromCtx = ts.isPropertyAccessExpression(recv) && recv.name.text === "translations";
           const fromIdent = ts.isIdentifier(recv) && recv.text === "translations";
           if (fromCtx || fromIdent) {
-            for (const a of node.arguments) if (ts.isStringLiteralLike(a)) names.push(a.text);
+            for (const a of node.arguments) if (ts.isStringLiteralLikeNode(a)) names.push(a.text);
           }
         }
-        ts.forEachChild(node, visit);
+        node.forEachChild(visit);
       };
-      ts.forEachChild(sf, visit);
+      sf.forEachChild(visit);
     }
   };
   walkDir(srcDir);
