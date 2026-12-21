@@ -184,6 +184,48 @@ config at its root that covers every plugin. The recommended list makes floating
 misused promises, awaiting a non-thenable and unused variables errors (unused variables are
 allowed in tests). `@s2script/eslint-plugin` is retired and ESLint is not used anywhere.
 
+### Moving an existing project to the current toolchain
+
+A project created before the move to oxlint and TypeScript 7 still builds: `s2s build` never read
+its `tsconfig.json`, and no longer reads its `eslint.config.*`. What goes stale is the tooling
+around the build (the editor, `npm run lint`, the project's own `tsc`). One command updates it:
+
+```bash
+npx @s2script/sdk@latest migrate toolchain [dir] --dry-run   # print what would change
+npx @s2script/sdk@latest migrate toolchain [dir]             # apply it
+```
+
+`dir` is a standalone plugin or library, or a workspace root (a workspace member resolves to its
+root); it defaults to the current directory. The command prints one line per change, can be run
+again at any time, and only edits configuration files, never sources:
+
+- **`eslint.config.{js,mjs,cjs,ts}`** is deleted when it is the s2script scaffold, or the scaffold
+  plus an `ignores` list (the list is carried into `.oxlintrc.json`). A config with anything else
+  in it is left alone, along with what it needs to keep running (the `eslint` devDependencies,
+  the current `typescript` version, since typescript-eslint does not run on TypeScript 7, and each
+  tsconfig's `target` and `lib`, since ES2026 needs TypeScript 7), and the
+  command warns that `s2s build` no longer reads it. Delete the file and run the command again to
+  finish.
+- **`package.json`**: the `eslint` and `@s2script/eslint-plugin` devDependencies are removed
+  (root and workspace members); `oxlint` and `oxlint-tsgolint` are added at the root, with a
+  `lint` script if there is none (a `lint` script that only ran `eslint` becomes `oxlint`); a `typescript` devDependency below 7 moves to the version the
+  SDK itself uses.
+- **`.oxlintrc.json`** is written at the root with the recommended rule list, unless an oxlint
+  config already exists under any name oxlint reads (`.oxlintrc.json`, `.oxlintrc.jsonc`,
+  `oxlint.config.ts`, `oxlint.config.mts`).
+- **`tsconfig*.json`** (every one outside `node_modules`, plus any config they `extends`):
+  `baseUrl` is removed and `paths` are rewritten relative to the file, since TypeScript 7 has no
+  `baseUrl`; a file whose `baseUrl` applied to inherited `paths` gets those paths restated so
+  they keep resolving to the same files; `target` and `lib` move to
+  `ES2026` and `["ES2026", "ESNext.Disposable"]` only where they still hold a value an old
+  scaffold wrote (`ES2020` or `ES2024`). Comments and layout are kept.
+
+Afterwards run your package manager's install to update the lockfile, then `npm run lint`. The
+recommended rules are stricter than the old ESLint set (unhandled promises are errors), so the
+first lint run may report findings in code that builds fine. Until a project is migrated,
+`s2s build` prints a one-line warning when it sees a scaffold `eslint.config.*` or a
+`tsconfig.json` that sets `baseUrl`, that is, only while the command still has something to change.
+
 ---
 
 ## Docker live gate
