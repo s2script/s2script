@@ -281,20 +281,21 @@ export function typecheckPlugin(
     // Accept explicit `.ts` import extensions (node type-stripping requires them for source-to-source
     // imports; esbuild strips them at bundle time). Backward-compatible — extensionless imports still resolve.
     ...sharedProgramOptions(ts),
-    baseUrl: packagesDir,
+    // No `baseUrl`: TypeScript 7 rejects it (TS5102), and a `paths` program built through the API
+    // has no tsconfig directory to resolve relative substitutions against. Every entry is absolute.
     paths: {
       // Builtins: the root barrel `@s2script/sdk` → packages/sdk/index.d.ts; subpaths
       // `@s2script/sdk/<cap>` → packages/sdk/<cap>.d.ts. The `@s2script/*` fallback serves
       // @s2script/cs2 → packages/cs2/index.d.ts (and would also hit sdk/index.d.ts; the exact
       // `@s2script/sdk` entry makes the barrel obvious). tsc picks the longest matching prefix,
       // so `@s2script/sdk/*` wins for capability imports.
-      "@s2script/sdk": ["sdk/index.d.ts"],
-      "@s2script/sdk/*": ["sdk/*.d.ts"],
+      "@s2script/sdk": [join(packagesDir, "sdk", "index.d.ts")],
+      "@s2script/sdk/*": [join(packagesDir, "sdk", "*.d.ts")],
       // Game-package SUBPATHS (e.g. @s2script/cs2/econ -> packages/cs2/econ.d.ts). Needed because
       // the `@s2script/*` fallback below maps to `<pkg>/index.d.ts`, which cannot express a
       // subpath. tsc picks the longest matching prefix, so this wins for cs2 subpath imports.
-      "@s2script/cs2/*": ["cs2/*.d.ts"],
-      "@s2script/*": ["*/index.d.ts"],
+      "@s2script/cs2/*": [join(packagesDir, "cs2", "*.d.ts")],
+      "@s2script/*": [join(packagesDir, "*", "index.d.ts")],
       ...contractPaths,
       ...libraryPaths,
       ...extensionPaths,
@@ -393,7 +394,8 @@ export function typecheckPlugin(
             generatedPath,
             absDir,
             new Set(allDeclaredDeps),
-            new Set(Object.keys(s2.optionalPluginDependencies ?? {}))
+            new Set(Object.keys(s2.optionalPluginDependencies ?? {})),
+            packagesDir
           )
         : []),
     ];

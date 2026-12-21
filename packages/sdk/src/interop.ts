@@ -60,8 +60,10 @@ export function extractContract(
   const program = ts.createProgram([path], {
     ...sharedProgramOptions(ts),
     skipLibCheck: false,
-    baseUrl: packagesDir,
-    paths: { "@s2script/sdk": ["sdk/index.d.ts"], "@s2script/sdk/*": ["sdk/*.d.ts"] },
+    paths: {
+      "@s2script/sdk": [resolve(packagesDir, "sdk/index.d.ts")],
+      "@s2script/sdk/*": [resolve(packagesDir, "sdk/*.d.ts")],
+    },
   });
   const checker = program.getTypeChecker();
   const sf = program.getSourceFile(path)!;
@@ -472,7 +474,8 @@ export function checkInteropCalls(
   generatedPath: string,
   pluginDir: string,
   dependencies: Set<string>,
-  optionalDependencies: Set<string>
+  optionalDependencies: Set<string>,
+  packagesDir: string
 ): ts.Diagnostic[] {
   const checker = program.getTypeChecker(),
     out: ts.Diagnostic[] = [];
@@ -493,10 +496,7 @@ export function checkInteropCalls(
       sym && checker.getExportsOfModule(sym).find((s) => s.name === "Contract");
     if (c) contracts.set(name, checker.getDeclaredTypeOfSymbol(c));
   }
-  const sdkInterfaces = resolve(
-    program.getCompilerOptions().baseUrl!,
-    "sdk/interfaces.d.ts"
-  );
+  const sdkInterfaces = resolve(packagesDir, "sdk/interfaces.d.ts");
   for (const sf of program.getSourceFiles()) {
     const visit = (node: ts.Node): void => {
       if (

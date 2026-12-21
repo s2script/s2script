@@ -3,10 +3,10 @@
   "include": ["src", "../../packages/sdk/globals.d.ts"],
   "compilerOptions": {
     "paths": {
-      "@s2script/sdk": ["sdk/index.d.ts"],
-      "@s2script/sdk/*": ["sdk/*.d.ts"],
-      "@s2script/*": ["*/index.d.ts"],
-      "@community/fastmath": ["../examples/extension-fastmath/.s2script/extensions/@community/fastmath/index.d.ts"]
+      "@s2script/sdk": ["../../packages/sdk/index.d.ts"],
+      "@s2script/sdk/*": ["../../packages/sdk/*.d.ts"],
+      "@s2script/*": ["../../packages/*/index.d.ts"],
+      "@community/fastmath": ["./.s2script/extensions/@community/fastmath/index.d.ts"]
     }
   }
 }
