@@ -528,6 +528,141 @@ export interface Contract { methods: { __proto__(): number }; forwards: { __prot
     rmSync(dir, { recursive: true, force: true });
   }
 });
+test("union members keep their source order, so contract hashes survive the compiler", async () => {
+  // The order of a union's variants is part of the contract hash. TypeScript 7 returns union
+  // members sorted; this hash and these orders are what TypeScript 5.9 produced for the same file.
+  const { extractContract } = await import("../src/interop.ts");
+  const dir = copy("producer");
+  try {
+    const path = join(dir, "contract.d.ts");
+    writeFileSync(
+      path,
+      `import type { Notification } from "@s2script/sdk/interfaces";
+export type Phase = "warmup" | "knife" | "live";
+export interface Status { phase: "idle" | "loading" | Phase | "finished"; score?: 3 | 1 | 2; owner: { slot: number } | null }
+export interface Contract {
+  methods: { status(mode: "zeta" | "alpha"): Status | null };
+  forwards: { OnPhase: Notification<{ from: Phase; to: "live" | "idle" | "knife" }> };
+}
+`
+    );
+    const { metadata, sha256 } = extractContract(path, packages);
+    const values = (schema) => schema.variants.map((v) => v.value ?? v.kind);
+    const status = metadata.methods.status;
+    const fields = status.result.variants.find((v) => v.kind === "object").fields;
+    assert.deepEqual(values(status.args[0].schema), ["zeta", "alpha"]);
+    assert.deepEqual(values(status.result), ["null", "object"]);
+    // "warmup" | "knife" | "live" were declared first, so they lead even inside a later union.
+    assert.deepEqual(values(fields.phase.schema), ["warmup", "knife", "live", "idle", "loading", "finished"]);
+    assert.deepEqual(values(fields.score.schema), [3, 1, 2]);
+    assert.deepEqual(values(metadata.forwards.OnPhase.payload.fields.to.schema), ["knife", "live", "idle"]);
+    assert.equal(sha256, "d19bfb27f760d617a1278fc1a23dbdbb6d7fd401a02868724c32416fed72287f");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("a literal alias declared above a union does not reorder it", async () => {
+  // TypeScript 5.9 did not create the type of a bare literal alias body until something referred
+  // to the alias, so `type Mode = "fast"` above `"slow" | "fast"` leaves "slow" first. Both
+  // hashes are what TypeScript 5.9 produced for these files.
+  const { extractContract } = await import("../src/interop.ts");
+  const dir = copy("producer");
+  try {
+    const path = join(dir, "contract.d.ts");
+    const contract = (union) => `export type Mode = "fast";
+export interface Contract {
+  methods: { run(mode: ${union}): Mode | null };
+  forwards: {};
+}
+`;
+    const values = (schema) => schema.variants.map((v) => v.value ?? v.kind);
+    writeFileSync(path, contract(`"slow" | "fast"`));
+    const slowFirst = extractContract(path, packages);
+    assert.deepEqual(values(slowFirst.metadata.methods.run.args[0].schema), ["slow", "fast"]);
+    assert.equal(slowFirst.sha256, "02619d19c6ed01ad2ebb2a6c2d3f26e027e94279b10ad10e3cd086ba92469d2f");
+    writeFileSync(path, contract(`"fast" | "slow"`));
+    const fastFirst = extractContract(path, packages);
+    assert.deepEqual(values(fastFirst.metadata.methods.run.args[0].schema), ["fast", "slow"]);
+    assert.equal(fastFirst.sha256, "ceef18719d145bf40577f8457e0f96364b60564bf39424eacdb760c780649144");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("a generic's default and constraint take their place in the union order", async () => {
+  // TypeScript 5.9 resolved a type parameter's constraint and default while checking the
+  // declaration, so a literal there precedes one in a later union. Both hashes are what
+  // TypeScript 5.9 produced for these files.
+  const { extractContract } = await import("../src/interop.ts");
+  const dir = copy("producer");
+  try {
+    const path = join(dir, "contract.d.ts");
+    const values = (schema) => schema.variants.map((v) => v.value ?? v.kind);
+    writeFileSync(
+      path,
+      `export type Box<T = "fast"> = { v: T };
+export interface Contract {
+  methods: { run(mode: "slow" | "fast"): Box<"slow"> | null };
+  forwards: {};
+}
+`
+    );
+    const byDefault = extractContract(path, packages);
+    assert.deepEqual(values(byDefault.metadata.methods.run.args[0].schema), ["fast", "slow"]);
+    assert.equal(byDefault.sha256, "502fad54d0e870c38bd02f37b16160d1138e6eba2416073ccbf9c4ce9d21658d");
+    writeFileSync(
+      path,
+      `export type Wrap<T extends "fast"> = T[];
+export interface Contract {
+  methods: { run(mode: "slow" | "fast"): Wrap<"fast"> };
+  forwards: {};
+}
+`
+    );
+    const byConstraint = extractContract(path, packages);
+    assert.deepEqual(values(byConstraint.metadata.methods.run.args[0].schema), ["fast", "slow"]);
+    assert.equal(byConstraint.sha256, "51a9295204c93ada12f813eeebd97d3658409791dd66824987b3216d73cc50e6");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("indexed access and a keyof constraint take their place in the union order", async () => {
+  // TypeScript 5.9 resolved `Round["mode"]` where the alias stands, and comparing Transform's
+  // writable keys with `keyof P` created the literal types of the payload's property names.
+  // Both hashes are what TypeScript 5.9 produced for these files.
+  const { extractContract } = await import("../src/interop.ts");
+  const dir = copy("producer");
+  try {
+    const path = join(dir, "contract.d.ts");
+    const values = (schema) => schema.variants.map((v) => v.value ?? v.kind);
+    writeFileSync(
+      path,
+      `export type RoundMode = Round["mode"];
+export interface Contract {
+  methods: { setMode(mode: "slow" | "fast"): void };
+  forwards: {};
+}
+export interface Round { mode: "fast" | "slow" }
+`
+    );
+    const indexed = extractContract(path, packages);
+    assert.deepEqual(values(indexed.metadata.methods.setMode.args[0].schema), ["fast", "slow"]);
+    assert.equal(indexed.sha256, "0c99a9cc3e665c1f67a5c506330380c0699e03a74fe0e75f10a59cce12f33007");
+    writeFileSync(
+      path,
+      `import type { Transform } from "@s2script/sdk/interfaces";
+export interface Contract {
+  forwards: { OnPick: Transform<{ fast: number; b: string }, "b"> };
+  methods: { pick(side: "hook" | "fast" | "b"): void };
+}
+`
+    );
+    const keyed = extractContract(path, packages);
+    assert.deepEqual(values(keyed.metadata.methods.pick.args[0].schema), ["b", "fast", "hook"]);
+    assert.equal(keyed.sha256, "a797a935ca2b44d88b0fe0d52f75084f0bf20288031d7fb521cc82c338532958");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 test("RFC 8785 canonical vectors agree with the shared host fixture", async () => {
   const { extractContract, canonical } = await import("../src/interop.ts");
   const fixture = JSON.parse(

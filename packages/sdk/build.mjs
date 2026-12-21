@@ -17,7 +17,7 @@ await esbuild.build({
   platform: "node",
   format: "esm",
   outfile: "dist/cli.js",
-  external: ["esbuild", "typescript"],
+  external: ["esbuild", "typescript", "typescript/*", "typescript5"],
   target: "node24",
   banner: { js: "#!/usr/bin/env node" },
 });

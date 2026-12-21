@@ -8,7 +8,8 @@
  * message text are stable identifiers: docs, CI logs and searches key on them.
  */
 import { relative, resolve } from "node:path";
-import type ts from "typescript";
+import type { Program } from "typescript/sync";
+import type { SourceFile } from "typescript/ast";
 import { createGateChecker } from "./checker.ts";
 import { noAwaitInRawView } from "./no-await-in-raw-view.ts";
 import { noBigintInInterfacePayloads } from "./no-bigint-in-interface-payloads.ts";
@@ -47,16 +48,18 @@ const slashed = (p: string): string => p.replace(/\\/g, "/");
  * Declaration files have no bodies for a check to fire on. `node_modules` and the top-level `dist`
  * are not the plugin's source, and dot-directories hold generated or vendored files (`.s2script/`).
  */
-function ownSourceFiles(program: ts.Program, absDir: string): ts.SourceFile[] {
+function ownSourceFiles(program: Program, absDir: string): SourceFile[] {
   const dirPrefix = slashed(absDir).replace(/\/+$/, "") + "/";
-  return program.getSourceFiles().filter((sf) => {
-    if (sf.isDeclarationFile) return false;
-    const file = slashed(sf.fileName);
-    if (!file.startsWith(dirPrefix) || !file.endsWith(".ts")) return false;
+  const own: SourceFile[] = [];
+  for (const file of program.getSourceFileNames()) {
+    if (!file.startsWith(dirPrefix) || !file.endsWith(".ts")) continue;
     const segments = file.slice(dirPrefix.length).split("/").slice(0, -1);
-    if (segments[0] === "dist") return false; // the build's own output directory, not `src/dist/`
-    return !segments.some((s) => s === "node_modules" || s.startsWith("."));
-  });
+    if (segments[0] === "dist") continue; // the build's own output directory, not `src/dist/`
+    if (segments.some((s) => s === "node_modules" || s.startsWith("."))) continue;
+    const sf = program.getSourceFile(file);
+    if (sf !== undefined && !sf.isDeclarationFile) own.push(sf);
+  }
+  return own;
 }
 
 export function formatCheckDiagnostics(diags: readonly CheckDiag[], baseDir?: string): string {
@@ -71,7 +74,7 @@ export function formatCheckDiagnostics(diags: readonly CheckDiag[], baseDir?: st
 /** Run every gate check over the plugin's own sources in `program`. */
 export function runGateChecks(
   pluginDir: string,
-  program: ts.Program,
+  program: Program,
   checks: readonly GateCheck[] = GATE_CHECKS,
 ): CheckResult {
   const absDir = resolve(pluginDir);

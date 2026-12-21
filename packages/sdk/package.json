@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "esbuild": "^0.25.0",
-    "typescript": "^5.6.0"
+    "typescript": "7.1.2",
+    "typescript5": "npm:typescript@5.9.3"
   },
   "devDependencies": {
     "@clack/prompts": "^1.7.0",

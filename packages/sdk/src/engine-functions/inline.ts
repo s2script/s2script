@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import ts from 'typescript';
+import ts from 'typescript5';
 import type { AuthorFunction, FunctionFileV2 } from './model.ts';
 
 /**

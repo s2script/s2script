@@ -51,6 +51,10 @@ def init_repo(path: Path) -> str:
     run("git", "init", "-q", cwd=path)
     run("git", "config", "user.email", "test@example.invalid", cwd=path)
     run("git", "config", "user.name", "Runtime Builder Test", cwd=path)
+    # A commit can start detached auto-maintenance that is still writing under
+    # .git/objects when the temporary directory is removed.
+    run("git", "config", "gc.auto", "0", cwd=path)
+    run("git", "config", "maintenance.auto", "false", cwd=path)
     run("git", "add", ".", cwd=path)
     run("git", "commit", "-qm", "fixture", cwd=path)
     return run("git", "rev-parse", "HEAD", cwd=path)

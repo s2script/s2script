@@ -19,7 +19,7 @@
  *       node --experimental-strip-types scripts/sync-phrase-types.mjs --check   # exit 1 if stale
  */
 import { readdirSync, existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
-import ts from "typescript";
+import ts from "typescript5";
 import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 

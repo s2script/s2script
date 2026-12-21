@@ -1,7 +1,7 @@
 import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import ts from 'typescript';
+import ts from 'typescript5';
 import { parseFunctionFile } from './parse.ts';
 import { normalizeFunctions, summarizeFunctions } from './normalize.ts';
 import { canonicalJson } from './canonical-json.ts';

@@ -10,7 +10,20 @@
  * not `@s2script/*` and not relative — producer-as-import (`import { greet } from "@demo/greeter"`).
  */
 
-import ts from "typescript";
+import type { Checker, Program } from "typescript/sync";
+import {
+  isCallExpression,
+  isExportDeclaration,
+  isIdentifier,
+  isImportDeclaration,
+  isStringLiteral,
+  isStringLiteralLikeNode,
+  type CallExpression,
+  type Expression,
+  type Node,
+  type SourceFile,
+} from "typescript/ast";
+import { slashes } from "./tsapi.ts";
 
 export interface PublishScan {
   /** String-literal names from `ctx.publish("name", …)` / free `publish("name", …)`, deduped, source order. */
@@ -25,20 +38,16 @@ export interface PublishScan {
 
 /** Resolve SDK authority from the selected signature, independent of local alias syntax. */
 export function pluginApiName(
-  checker: ts.TypeChecker,
-  call: ts.CallExpression
+  checker: Checker,
+  call: CallExpression
 ): string | undefined {
-  const declaration = checker.getResolvedSignature(call)?.getDeclaration();
-  if (
-    !declaration ||
-    !declaration
-      .getSourceFile()
-      .fileName.replace(/\\/g, "/")
-      .endsWith("/sdk/plugin.d.ts")
-  )
-    return undefined;
-  const name = declaration.name;
-  return name && (ts.isIdentifier(name) || ts.isStringLiteral(name))
+  const handle = checker.getResolvedSignature(call).declaration;
+  // The handle names its file without fetching it, so the many calls that resolve elsewhere
+  // cost one request each and nothing more.
+  if (!handle || !handle.path.endsWith("/sdk/plugin.d.ts")) return undefined;
+  const declaration = handle.resolve() as (Node & { name?: Node }) | undefined;
+  const name = declaration?.name;
+  return name && (isIdentifier(name) || isStringLiteral(name))
     ? name.text
     : undefined;
 }
@@ -46,18 +55,18 @@ export function pluginApiName(
 function recordPublishOrUse(
   out: PublishScan,
   method: string,
-  arg0: ts.Expression | undefined,
-  sf: ts.SourceFile,
-  node: ts.Node
+  arg0: Expression | undefined,
+  sf: SourceFile,
+  node: Node
 ): void {
   if (method === "publish") {
-    if (arg0 !== undefined && ts.isStringLiteralLike(arg0)) {
+    if (arg0 !== undefined && isStringLiteralLikeNode(arg0)) {
       out.publishNames.push(arg0.text);
     } else {
-      const { line } = sf.getLineAndCharacterOfPosition(node.getStart());
+      const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
       out.dynamicPublishSites.push(`${sf.fileName}:${line + 1}`);
     }
-  } else if (arg0 !== undefined && ts.isStringLiteralLike(arg0)) {
+  } else if (arg0 !== undefined && isStringLiteralLikeNode(arg0)) {
     out.useNames.push(arg0.text);
   }
 }
@@ -68,32 +77,33 @@ function recordImportSpecifier(out: PublishScan, spec: string): void {
 }
 
 export function scanPluginProgram(
-  program: ts.Program,
+  program: Program,
   pluginDir: string
 ): PublishScan {
-  const checker = program.getTypeChecker();
+  const checker = program.getProject().checker;
   const out: PublishScan = {
     publishNames: [],
     dynamicPublishSites: [],
     useNames: [],
     importNames: [],
   };
-  const dirPrefix = pluginDir.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
+  const dirPrefix = slashes(pluginDir).replace(/\/+$/, "") + "/";
 
-  for (const sf of program.getSourceFiles()) {
-    if (sf.isDeclarationFile) continue;
-    if (!sf.fileName.replace(/\\/g, "/").startsWith(dirPrefix)) continue;
+  for (const fileName of program.getSourceFileNames()) {
+    if (!fileName.startsWith(dirPrefix)) continue;
+    const sf = program.getSourceFile(fileName);
+    if (!sf || sf.isDeclarationFile) continue;
 
-    const visit = (node: ts.Node): void => {
+    const visit = (node: Node): void => {
       if (
-        (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+        (isImportDeclaration(node) || isExportDeclaration(node)) &&
         node.moduleSpecifier !== undefined &&
-        ts.isStringLiteralLike(node.moduleSpecifier)
+        isStringLiteralLikeNode(node.moduleSpecifier)
       ) {
         recordImportSpecifier(out, node.moduleSpecifier.text);
       }
 
-      if (ts.isCallExpression(node)) {
+      if (isCallExpression(node)) {
         const name = pluginApiName(checker, node);
         if (
           name &&
@@ -107,7 +117,7 @@ export function scanPluginProgram(
         )
           recordPublishOrUse(out, name, node.arguments[0], sf, node);
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(sf);
   }
