@@ -6,7 +6,7 @@ import assert from "node:assert";
 import vm from "node:vm";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript5";
+import { configOptions, format, typecheck } from "./ts-check.mjs";
 import { cs2AddonBundle, cs2AdapterContracts } from "./cs2-addon.mjs";
 import { sharedSwitchFixture } from "../../../games/cs2/js/shared-switch-fixture.js";
 import { installClientHost } from "./client-host.mjs";
@@ -15,19 +15,8 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 
 function compileUiContract(source) {
   const filename = join(repoRoot, "ui-result-contract.ts");
-  const configFile = ts.readConfigFile(join(repoRoot, "tsconfig.base.json"), ts.sys.readFile);
-  const config = ts.parseJsonConfigFileContent(configFile.config, ts.sys, repoRoot);
-  const host = ts.createCompilerHost(config.options);
-  const getSourceFile = host.getSourceFile.bind(host);
-  host.getSourceFile = (name, languageVersion, ...args) => name === filename
-    ? ts.createSourceFile(name, source, languageVersion, true)
-    : getSourceFile(name, languageVersion, ...args);
-  const program = ts.createProgram(
-    [filename, join(repoRoot, "packages/sdk/globals.d.ts")],
-    config.options,
-    host,
-  );
-  return ts.getPreEmitDiagnostics(program);
+  const options = configOptions(join(repoRoot, "tsconfig.base.json"));
+  return typecheck([filename, join(repoRoot, "packages/sdk/globals.d.ts")], options, { [filename]: source });
 }
 
 const HUD_CALLS = [
@@ -719,11 +708,7 @@ if (direct.ok) {
 }
 void bound; void status;
 `);
-  assert.equal(diagnostics.length, 0, ts.formatDiagnostics(diagnostics, {
-    getCurrentDirectory: () => repoRoot,
-    getCanonicalFileName: name => name,
-    getNewLine: () => "\n",
-  }));
+  assert.equal(diagnostics.length, 0, format(diagnostics));
 });
 
 test("UiResult rejects invalid codes and value types", () => {
@@ -734,11 +719,7 @@ const wrongVoid: UiResult<void> = { ok: true, value: 1 };
 const wrongPlayer: UiResult<HudPlayer> = { ok: true, value: undefined };
 void invalid; void wrongVoid; void wrongPlayer;
 `);
-  assert.ok(diagnostics.length >= 3, ts.formatDiagnostics(diagnostics, {
-    getCurrentDirectory: () => repoRoot,
-    getCanonicalFileName: name => name,
-    getNewLine: () => "\n",
-  }));
+  assert.ok(diagnostics.length >= 3, format(diagnostics));
   assert.ok(diagnostics.every(diagnostic => diagnostic.code === 2322), "all rejected assignments are type mismatches");
 });
 
@@ -751,9 +732,7 @@ modal.open(1, { focus }); modal.forSlot(1).tryOpenResult({ focus }); modal.tryOp
 dashboard.open(1, { focus }); dashboard.forSlot(1).tryOpenResult({ focus });
 hudkit.motd(1, { title: "M", focus });
 `);
-  assert.equal(diagnostics.length, 0, ts.formatDiagnostics(diagnostics, {
-    getCurrentDirectory: () => repoRoot, getCanonicalFileName: name => name, getNewLine: () => "\n",
-  }));
+  assert.equal(diagnostics.length, 0, format(diagnostics));
 });
 
 test("focus types reject unsupported modes and misspelled fields", () => {
@@ -779,9 +758,7 @@ const modalResult: UiResult<void> | null = modalView.lastUpdateResult();
 const dashResult: UiResult<void> | null = dashboardView.lastUpdateResult();
 void modalResult; void dashResult;
 `);
-  assert.equal(diagnostics.length, 0, ts.formatDiagnostics(diagnostics, {
-    getCurrentDirectory: () => repoRoot, getCanonicalFileName: name => name, getNewLine: () => "\n",
-  }));
+  assert.equal(diagnostics.length, 0, format(diagnostics));
 });
 
 test("literal layout buttons constrain disposable subscriptions while dynamic arrays remain open", () => {
@@ -805,9 +782,7 @@ const dashboard: UiResult<OwnedDashboard> = hudkit.tryOwnDashboard({
 declare function getButtons(): readonly string[];
 void toast; void banner; void callout; void motd; void dashboard;
 `);
-  assert.equal(diagnostics.length, 0, ts.formatDiagnostics(diagnostics, {
-    getCurrentDirectory: () => repoRoot, getCanonicalFileName: name => name, getNewLine: () => "\n",
-  }));
+  assert.equal(diagnostics.length, 0, format(diagnostics));
 });
 
 test("literal layout subscriptions reject undeclared button ids", () => {

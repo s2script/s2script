@@ -1,7 +1,8 @@
 import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import ts from 'typescript5';
+import * as ts from 'typescript/ast';
+import { hasSyntaxErrors, parseSource } from '../tsparse.ts';
 import { parseFunctionFile } from './parse.ts';
 import { normalizeFunctions, summarizeFunctions } from './normalize.ts';
 import { canonicalJson } from './canonical-json.ts';
@@ -138,10 +139,10 @@ function sourceFiles(dir: string, pkg: Raw, errors: string[]): string[] {
   const queue = [...result];
   for (let i = 0; i < queue.length; i++) {
     const file = queue[i]!;
-    const ast = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+    const ast = parseSource(file, readFileSync(file, 'utf8'));
     const follow = (spec: string, node: ts.Node): void => {
       if (!spec.startsWith('.')) return;
-      const at = `${relative(dir, file)}:${ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1}`;
+      const at = `${relative(dir, file)}:${ast.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
       const base = resolve(dirname(file), spec);
       if (!contained(dir, base)) { errors.push(`${at}: local module ${JSON.stringify(spec)} escapes plugin directory`); return; }
       const stem = base.replace(/\.[cm]?[jt]sx?$/, '');
@@ -161,10 +162,10 @@ function sourceFiles(dir: string, pkg: Raw, errors: string[]): string[] {
       if (ts.isCallExpression(node) && ((ts.isIdentifier(node.expression) && node.expression.text === 'require') || node.expression.kind === ts.SyntaxKind.ImportKeyword)) {
         const arg = node.arguments[0];
         if (!arg || (!ts.isStringLiteral(arg) && !ts.isNoSubstitutionTemplateLiteral(arg))) {
-          errors.push(`${relative(dir, file)}:${ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1}: dynamic module edge cannot be resolved for source analysis`);
+          errors.push(`${relative(dir, file)}:${ast.getLineAndCharacterOfPosition(node.getStart()).line + 1}: dynamic module edge cannot be resolved for source analysis`);
         } else follow(arg.text, node);
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(ast);
   }
@@ -173,10 +174,11 @@ function sourceFiles(dir: string, pkg: Raw, errors: string[]): string[] {
 function scanSource(files: string[], calls: Set<string>, hooks: Map<string, string>, report: MigrationReport): void {
   const namespaces = new Set(hooks.values());
   for (const file of files) {
-    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true) as ts.SourceFile & { parseDiagnostics?: readonly ts.Diagnostic[] };
-    if (source.parseDiagnostics?.length) report.ambiguities.push(`${relative(report.package, file)}: source syntax errors prevent reliable reference analysis`);
+    const text = readFileSync(file, 'utf8');
+    const source = parseSource(file, text);
+    if (hasSyntaxErrors(file, text)) report.ambiguities.push(`${relative(report.package, file)}: source syntax errors prevent reliable reference analysis`);
     const ambiguity = (node: ts.Node, message: string): void => {
-      report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: ${message}`);
+      report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${message}`);
     };
     const visit = (node: ts.Node): void => {
       // Bounded module policy: direct named Engine imports and literal local edges can be
@@ -224,20 +226,20 @@ function scanSource(files: string[], calls: Set<string>, hooks: Map<string, stri
       if (ts.isIdentifier(node) && node.text === 'require') {
         const parent = node.parent;
         const directCall = ts.isCallExpression(parent) && parent.expression === node;
-        const declaredName = (ts.isVariableDeclaration(parent) || ts.isParameter(parent)) && parent.name === node;
+        const declaredName = (ts.isVariableDeclaration(parent) || ts.isParameterDeclaration(parent)) && parent.name === node;
         const propertyName = (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) && parent.name === node;
         if (declaredName || ts.isImportSpecifier(parent)) ambiguity(node, 'shadowed module loader binding prevents complete local source analysis');
         else if (!directCall && !propertyName) ambiguity(node, 'indirect module loader alias or escape prevents complete local source analysis');
       }
       if (ts.isIdentifier(node) && node.text === 'createRequire') {
         const parent = node.parent;
-        if (!ts.isImportSpecifier(parent) && !((ts.isVariableDeclaration(parent) || ts.isParameter(parent)) && parent.name === node)) {
+        if (!ts.isImportSpecifier(parent) && !((ts.isVariableDeclaration(parent) || ts.isParameterDeclaration(parent)) && parent.name === node)) {
           ambiguity(node, 'indirect module loader factory prevents complete local source analysis');
         }
       }
       if (ts.isIdentifier(node) && (node.text === 'globalThis' || node.text === 'global' || node.text === 'module')) {
         const parent = node.parent;
-        const declaredName = (ts.isVariableDeclaration(parent) || ts.isParameter(parent)) && parent.name === node;
+        const declaredName = (ts.isVariableDeclaration(parent) || ts.isParameterDeclaration(parent)) && parent.name === node;
         if (!declaredName) {
           if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
             if (node.text !== 'module' && parent.name.text === 'Engine') ambiguity(parent, 'indirect global Engine access prevents proving legacy timing/null behavior');
@@ -253,20 +255,20 @@ function scanSource(files: string[], calls: Set<string>, hooks: Map<string, stri
         }
       }
       if (ts.isImportSpecifier(node) && node.propertyName?.text === 'Engine' && node.name.text !== 'Engine') {
-        report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: imported Engine alias prevents proving legacy timing/null behavior`);
+        report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: imported Engine alias prevents proving legacy timing/null behavior`);
       }
       if (ts.isExportSpecifier(node) && (node.propertyName?.text ?? node.name.text) === 'Engine') {
-        report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: exported Engine escape prevents proving legacy timing/null behavior`);
+        report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: exported Engine escape prevents proving legacy timing/null behavior`);
       }
       if (ts.isBindingElement(node) && node.propertyName && ts.isIdentifier(node.propertyName) && node.propertyName.text === 'Engine') {
-        report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: destructured Engine alias prevents proving legacy timing/null behavior`);
+        report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: destructured Engine alias prevents proving legacy timing/null behavior`);
       }
-      if (ts.isParameter(node) && hooks.size && ts.isObjectBindingPattern(node.name) && node.name.elements.some(e => namespaces.has(e.propertyName && ts.isIdentifier(e.propertyName) ? e.propertyName.text : e.name.getText(source)))) {
-        report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: destructured ctx hook namespace alias prevents proving callback timing`);
+      if (ts.isParameterDeclaration(node) && hooks.size && ts.isObjectBindingPattern(node.name) && node.name.elements.some(e => namespaces.has(e.propertyName && ts.isIdentifier(e.propertyName) ? e.propertyName.text : e.name?.getText() ?? ''))) {
+        report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: destructured ctx hook namespace alias prevents proving callback timing`);
       }
       if (ts.isIdentifier(node) && (node.text === 'Engine' || node.text === 'ctx')) {
         const parent = node.parent;
-        const declaration = (ts.isVariableDeclaration(parent) || ts.isParameter(parent) || ts.isBindingElement(parent)) && parent.name === node;
+        const declaration = (ts.isVariableDeclaration(parent) || ts.isParameterDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node;
         const importName = ts.isImportSpecifier(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent) || ts.isExportSpecifier(parent);
         const propertyName = (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) && parent.name === node;
         if (!declaration && !importName && !propertyName && !(ts.isElementAccessExpression(parent) && parent.expression === node)) {
@@ -278,22 +280,22 @@ function scanSource(files: string[], calls: Set<string>, hooks: Map<string, stri
               indirect = !(ts.isPropertyAccessExpression(member) && member.expression === parent && hooks.get(member.name.text) === parent.name.text && ts.isCallExpression(member.parent) && member.parent.expression === member);
             }
           } else indirect = node.text === 'Engine' || hooks.size > 0;
-          if (indirect) report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: indirect ${node.text} alias or escape prevents proving legacy timing/null behavior`);
+          if (indirect) report.ambiguities.push(`${relative(report.package, file)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: indirect ${node.text} alias or escape prevents proving legacy timing/null behavior`);
         }
       }
       if (ts.isElementAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'Engine') {
-        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+        const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
         report.ambiguities.push(`${relative(report.package, file)}:${line}: computed Engine lookup prevents proving timing/null behavior`);
       }
       if (ts.isElementAccessExpression(node) && hooks.size && (
         (ts.isIdentifier(node.expression) && node.expression.text === 'ctx') ||
         (ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'ctx')
       )) {
-        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+        const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
         report.ambiguities.push(`${relative(report.package, file)}:${line}: computed ctx hook lookup prevents proving callback timing`);
       }
       if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'Engine' && ['call', 'hook'].includes(node.name.text) && !(ts.isCallExpression(node.parent) && node.parent.expression === node)) {
-        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+        const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
         report.ambiguities.push(`${relative(report.package, file)}:${line}: indirect Engine.${node.name.text} lookup prevents proving timing/null behavior`);
       }
       if (ts.isCallExpression(node)) {
@@ -302,7 +304,7 @@ function scanSource(files: string[], calls: Set<string>, hooks: Map<string, stri
         if (ts.isPropertyAccessExpression(expr) && ts.isIdentifier(expr.expression) && expr.expression.text === 'Engine' && ['call', 'hook'].includes(expr.name.text)) kind = expr.name.text;
         if (kind) {
           const arg = node.arguments[0];
-          const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+          const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
           if (!arg || (!ts.isStringLiteral(arg) && !ts.isNoSubstitutionTemplateLiteral(arg))) report.ambiguities.push(`${relative(report.package, file)}:${line}: dynamic Engine.${kind} reference prevents proving timing/null behavior`);
           else {
             const name = arg.text;
@@ -313,10 +315,10 @@ function scanSource(files: string[], calls: Set<string>, hooks: Map<string, stri
         if (ts.isPropertyAccessExpression(expr) && ts.isPropertyAccessExpression(expr.expression) && ts.isIdentifier(expr.expression.expression) && expr.expression.expression.text === 'ctx') {
           const ns = expr.expression.name.text;
           const name = expr.name.text;
-          if (hooks.get(name) === ns) report.sourceReferences.push({ file, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, kind: 'ctx hook', name, manualEdit: `review callback timing and replace ctx.${ns}.${name} manually` });
+          if (hooks.get(name) === ns) report.sourceReferences.push({ file, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, kind: 'ctx hook', name, manualEdit: `review callback timing and replace ctx.${ns}.${name} manually` });
         }
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
   }

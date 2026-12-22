@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import ts from 'typescript5';
+import * as ts from 'typescript/ast';
+import { parseSource } from '../tsparse.ts';
 import type { AuthorFunction, FunctionFileV2 } from './model.ts';
 
 /**
@@ -36,7 +37,7 @@ function sources(dir: string, out: string[] = []): string[] {
 
 function unwrap(node: ts.Expression): ts.Expression {
   while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)
-    || ts.isTypeAssertionExpression(node)) node = node.expression;
+    || ts.isTypeAssertion(node)) node = node.expression;
   return node;
 }
 
@@ -93,11 +94,11 @@ export function extractInlineFunctions(pluginDir: string): InlineFunctions {
   for (const path of sources(pluginDir)) {
     const text = readFileSync(path, 'utf8');
     if (!text.includes('fromSignature') && !text.includes('fromVirtual')) continue;
-    const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+    const file = parseSource(path, text);
     const { engine, namespaces } = bindings(file);
     if (engine.size === 0 && namespaces.size === 0) continue;
     const at = (node: ts.Node) => {
-      const { line } = file.getLineAndCharacterOfPosition(node.getStart(file));
+      const { line } = file.getLineAndCharacterOfPosition(node.getStart());
       return `${relative(pluginDir, path)}:${line + 1}`;
     };
     const isEngine = (node: ts.Expression): boolean =>
@@ -134,7 +135,7 @@ export function extractInlineFunctions(pluginDir: string): InlineFunctions {
         result.functions[name] = decl as AuthorFunction;
         result.sites[name] = at(call);
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(file);
   }

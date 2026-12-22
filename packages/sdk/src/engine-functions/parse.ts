@@ -1,4 +1,5 @@
-import ts from 'typescript5';
+import * as ts from 'typescript/ast';
+import { parseSource } from '../tsparse.ts';
 import { stripJsonComments } from '../gamedata/jsonc.ts';
 import type { FunctionFileV2 } from './model.ts';
 
@@ -6,11 +7,9 @@ import type { FunctionFileV2 } from './model.ts';
 export function parseFunctionFile(path: string, text: string | undefined): FunctionFileV2 | undefined {
   if (text === undefined) return undefined;
   const stripped = stripJsonComments(text);
-  const source = ts.parseJsonText(path, stripped) as ts.JsonSourceFile & { parseDiagnostics?: readonly ts.Diagnostic[] };
-  if (source.parseDiagnostics?.length) {
-    const first = source.parseDiagnostics[0]!;
-    throw new Error(`${path}: invalid JSONC at ${first.start}: ${ts.flattenDiagnosticMessageText(first.messageText, '\n')}`);
-  }
+  // A standalone TypeScript 7 tree carries no parse diagnostics. Malformed input still fails below:
+  // either as a property that is not `"key": value`, or in JSON.parse.
+  const source = parseSource(path, stripped, 'json');
   const visit = (node: ts.Node): void => {
     if (ts.isObjectLiteralExpression(node)) {
       const seen = new Set<string>();
@@ -23,7 +22,7 @@ export function parseFunctionFile(path: string, text: string | undefined): Funct
         seen.add(key);
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   // JSON.parse remains the strict syntax gate, including the v1 trailing-comma rejection.

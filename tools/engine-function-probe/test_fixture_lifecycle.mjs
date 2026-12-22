@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import ts from 'typescript5';
+import { transpileToCommonJs } from '../../packages/sdk/src/tsparse.ts';
 const token='b'.repeat(64);
 function world(options={}) {
   const connections=new Map(), commands=new Map(), queued=[], kicked=[], records=[], subscriptions=[];
@@ -24,7 +24,7 @@ function world(options={}) {
   const sdk={Clients,Server:{getCvar:n=>cvars.get(n)??'',setCvar(n,v){if(!options.ignoreSetting?.(n,v))cvars.set(n,v);options.afterSet?.(n,v);return true;},registerCvar(n,o){if(!cvars.has(n))cvars.set(n,String(o.default));return true;},command:c=>queued.push(c)},command:(name,fn)=>commands.set(name,fn)};
   function load(name){
     const source=fs.readFileSync(new URL(`../../examples/engine-function-acceptance/${name==='B'?'witness/':''}src/plugin.ts`,import.meta.url),'utf8');
-    const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    const code=transpileToCommonJs(source).outputText;
     const exports={}; vm.runInNewContext(code,{exports,Date:{now:()=>now},console:{log:s=>records.push(JSON.parse(s))},require:n=>n==='@s2script/sdk'?sdk:n==='@s2script/cs2'?{Player,items:{onCanAcquire:f=>subscriptions.push(f),onCanAcquirePost:f=>subscriptions.push(f)}}:{REVISION:'a'.repeat(40),TOKEN:token}});exports.OnPluginStart();return exports;
   }
   return {connections,cvars,queued,kicked,records,load,subscriptions,get items(){return items;},tick:()=>now+=31000,

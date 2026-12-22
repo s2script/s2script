@@ -4,7 +4,8 @@ import vm from 'node:vm';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import ts from 'typescript5';
+import { ModuleKind, ModuleResolutionKind, ScriptTarget } from 'typescript/sync';
+import { format, typecheck } from './ts-check.mjs';
 const prelude=readFileSync(new URL('../../../core/js/prelude.js',import.meta.url),'utf8');
 const source=prelude.slice(prelude.indexOf('  var __s2_cookie_defs'),prelude.indexOf('  // --- @s2script/http'));
 function fixture() {
@@ -40,7 +41,6 @@ const accepted: boolean = mock.setAuthId('account', {name:'k',access:0,default:'
 // @ts-expect-error a void mock cannot fulfill synchronous admission reporting
 const obsolete: Pick<typeof Cookies,'set'>={set:()=>{}};
 `);
-    const program=ts.createProgram([path],{strict:true,noEmit:true,skipLibCheck:true,target:ts.ScriptTarget.ES2022,moduleResolution:ts.ModuleResolutionKind.Bundler,module:ts.ModuleKind.ESNext});
-    assert.deepEqual(ts.getPreEmitDiagnostics(program).map(d=>ts.flattenDiagnosticMessageText(d.messageText,'\n')),[]);
+    assert.equal(format(typecheck([path],{strict:true,noEmit:true,skipLibCheck:true,target:ScriptTarget.ES2022,moduleResolution:ModuleResolutionKind.Bundler,module:ModuleKind.ESNext})),'');
   } finally {rmSync(dir,{recursive:true,force:true});}
 });
