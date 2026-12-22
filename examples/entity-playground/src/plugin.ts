@@ -72,7 +72,9 @@ export function OnPluginStart(): void {
     text.spawn();
     text.teleport([0, 0, 100]);
     cmd.reply(`created point_worldtext #${text.index} valid=${text.isValid()}`);
-    delay(3000).then(() => cmd.reply(`removed -> ${text.remove()}`));
+    // If the timer cannot be scheduled (delay() rejects when the queue is full), remove it now.
+    const removeText = () => cmd.reply(`removed -> ${text.remove()}`);
+    delay(3000).then(removeText, removeText);
     return HookResult.Handled;
   });
 
@@ -97,7 +99,8 @@ export function OnPluginStart(): void {
       counter.acceptInput("Add", "5");
     }
 
-    delay(3000).then(() => { text?.remove(); counter?.remove(); });
+    const cleanup = () => { text?.remove(); counter?.remove(); };
+    delay(3000).then(cleanup, cleanup);   // a delay that cannot be scheduled still cleans up
     return HookResult.Handled;
   });
 
@@ -129,7 +132,8 @@ export function OnPluginStart(): void {
     const handle = Beam.draw(new Vector(0, 0, 100), new Vector(200, 0, 100), { color: [0, 255, 0, 255], width: 3 });
     if (!handle) { cmd.reply("beam failed"); return HookResult.Handled; }
     cmd.reply(`beam drawn ref valid=${handle.ref.isValid()}`);
-    delay(3000).then(() => cmd.reply(`beam removed -> ${handle.remove()}`));
+    const removeBeam = () => cmd.reply(`beam removed -> ${handle.remove()}`);
+    delay(3000).then(removeBeam, removeBeam);
     return HookResult.Handled;
   });
 

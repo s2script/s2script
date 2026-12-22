@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "options": {
+    "typeAware": true
+  },
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "no-unused-vars": "error",
+    "typescript/unbound-method": "off",
+    "unicorn/no-new-array": "off",
+    "unicorn/no-useless-spread": "off",
+    "no-control-regex": "off"
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/test/**",
+        "**/tests/**",
+        "**/*.test.*",
+        "**/*.spec.*"
+      ],
+      "rules": {
+        "no-unused-vars": "off"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "node_modules/",
+    "dist/",
+    ".s2script/",
+    "**/*.d.ts",
+    "**/*.generated.*",
+    "core/js/",
+    "games/cs2/js/",
+    "packages/sdk/test/fixtures/lint-violation/",
+    "packages/sdk/test/fixtures/interop/invalid/"
+  ]
+}

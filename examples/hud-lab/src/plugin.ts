@@ -50,9 +50,8 @@ import * as menus from "./menus";
 import { DemoHud, sendOnce } from "./demohud";
 import { LAYOUT, STATE, LAYOUT_SIZE, globalStateField } from "./offsets";
 import {
-  readLayoutInfo, isInputCaptureEnabled, setInputCaptureEnabled, dumpWindow, probeLayout,
+  readLayoutInfo, isInputCaptureEnabled, setInputCaptureEnabled, dumpWindow,
   readPlayerClasses, setPlayerClassStatus, playerStateCount,
-  readPlayerInputCapture, setPlayerInputCapture,
 } from "./hudstate";
 
 /** Prefix every log line so a live server's console stays greppable. */

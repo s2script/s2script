@@ -50,12 +50,18 @@ function downloadWithTimeout(id: string): Promise<Result | null> {
   } else {
     pending = Workshop.download(id);
     inflight.set(id, pending);
-    pending.then(() => inflight.delete(id));
+    // Forget the item however the download ends. A rejected download that stayed in the map would
+    // be waited on by every later pass and never asked for again.
+    const forget = () => { inflight.delete(id); };
+    pending.then(forget, forget);
   }
   const settled = pending;
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const timer = after(DOWNLOAD_TIMEOUT_MS, () => resolve(null));
-    settled.then(r => { timer.kill(); resolve(r); });
+    settled.then(
+      r => { timer.kill(); resolve(r); },
+      e => { timer.kill(); reject(e); },   // sync()'s callers log it; the next pass asks again
+    );
   });
 }
 

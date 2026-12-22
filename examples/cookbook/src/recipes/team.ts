@@ -11,6 +11,9 @@ const TEAM_NAME = (t: number | null | undefined): string =>
 export const name = "team";
 export const describe = "changeTeam (sm_changeteam spectest|unspec) vs switchTeam (sm_switchteam switchtest|deadtest|revealtest)";
 
+// delay() rejects (AsyncQueueFull) when the timer queue is full; say so instead of dropping it.
+const delayFailed = (e: unknown): void => console.log(`[cookbook] team: follow-up check not scheduled: ${String(e)}`);
+
 export function OnPluginStart(): void {
   // --- changeTeam: jointeam semantics, usually kills the pawn ------------
   command("sm_changeteam", (cmd) => {
@@ -42,7 +45,7 @@ export function OnPluginStart(): void {
       const after = Player.fromUserId(uid); // pawnless-safe re-resolve
       const t = after ? (after.teamNum ?? -1) : -1;
       console.log(`[cookbook] changeteam slot=${p.slot} uid=${uid} teamNum after=${t} (${TEAM_NAME(t)}) — expect Spectator(1)`);
-    });
+    }, delayFailed);
     return HookResult.Handled;
   });
 
@@ -66,7 +69,7 @@ export function OnPluginStart(): void {
         const after = Player.fromUserId(uid);
         console.log(`[cookbook] switchteam deadtest AFTER team=${TEAM_NAME(after ? after.teamNum : null)} ` +
                     `pawnIsAlive=${after ? after.pawnIsAlive : null} — expect ${TEAM_NAME(target)} + false`);
-      });
+      }, delayFailed);
       return HookResult.Handled;
     }
 
@@ -103,7 +106,7 @@ export function OnPluginStart(): void {
                   `alive=${after ? after.pawnIsAlive : null} hp=${pawn ? pawn.health : null} ` +
                   `weapons=${pawn ? pawn.weapons.length : -1} pawnRef=${refAfter} respawned=${refAfter !== refBefore} ` +
                   `— expect team=${TEAM_NAME(target)}, alive=true, weapons kept`);
-    });
+    }, delayFailed);
     return HookResult.Handled;
   });
 }

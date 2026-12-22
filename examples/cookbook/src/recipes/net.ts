@@ -62,8 +62,9 @@ export function OnPluginStart(): void {
 
   command("sm_net", (cmd) => {
     cmd.reply("firing TCP + UDP round trips…");
-    tcp();
-    a2s();
+    // Both catch their own errors, so these promises cannot reject.
+    void tcp();
+    void a2s();
     return HookResult.Handled;
   });
 }

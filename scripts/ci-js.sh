@@ -56,6 +56,9 @@ bash scripts/check-changeset-ignore.sh
 echo "== check-core-js-lint.sh (core/js prelude references only natives core registers) =="
 bash scripts/check-core-js-lint.sh
 
+echo "== check-ts-lint.sh (oxlint over packages/, plugins/, examples/, tools/) =="
+bash scripts/check-ts-lint.sh
+
 echo "== check-plugins-typecheck.sh (the 5E.1 gate) =="
 bash scripts/check-plugins-typecheck.sh
 

@@ -34,8 +34,10 @@ export function OnPluginStart(): void {
   command("sm_ws_get", (cmd) => {
     const id = cmd.arg(0);
     cmd.reply(`[cookbook] downloading ${id}...`);
-    Workshop.download(id, { highPriority: true }).then((r) =>
-      cmd.reply(r.ok ? `[cookbook] ${r.id} is ready` : `[cookbook] ${r.id} failed (EResult ${r.result})`));
+    Workshop.download(id, { highPriority: true }).then(
+      (r) => cmd.reply(r.ok ? `[cookbook] ${r.id} is ready` : `[cookbook] ${r.id} failed (EResult ${r.result})`),
+      (e) => cmd.reply(`[cookbook] ${id} download error: ${e}`),
+    );
     return HookResult.Handled;
   });
 

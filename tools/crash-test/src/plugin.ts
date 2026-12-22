@@ -19,6 +19,8 @@ export function OnPluginStart(): void {
       throw new Error("deliberate crash-harness js throw (sm_crashtest js)");
     }
     if (kind === "reject") {
+      // The unhandled rejection IS the test: the crash reporter must see it at end of frame.
+      // oxlint-disable-next-line typescript/no-floating-promises
       Promise.reject(new Error("deliberate crash-harness rejection (sm_crashtest reject)"));
       cmd.reply("crash-test: rejection queued (reported at end of frame)");
       return;

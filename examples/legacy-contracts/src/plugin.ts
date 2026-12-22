@@ -49,7 +49,7 @@ export function OnPluginStart(): void {
       console.log(map
         ? `[cookbook] contracts: workshop map ${map.title} (id ${map.id}, bsp ${map.mapName})`
         : "[cookbook] contracts: not running a workshop map");
-    });
+    }).catch((e: unknown) => console.log(`[cookbook] contracts: workshop query failed: ${String(e)}`));
     cmd.reply("[cookbook] contracts: querying workshop map — see the console");
     return HookResult.Handled;
   });

@@ -32,7 +32,7 @@ export function OnPluginStart(): void {
       // still targets the caller's SLOT, so if they disconnected mid-fetch and someone else has
       // since taken that slot, this reply lands on the new occupant instead.
       cmd.reply(`${ok}/${N} ok — tick advanced ${elapsed} frames meanwhile (see log)`);
-    });
+    }).catch((e: unknown) => console.log(`[cookbook] http: ${String(e)}`));
     return HookResult.Handled;
   });
 }
