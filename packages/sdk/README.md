@@ -49,6 +49,19 @@ because their callbacks may receive a null receiver, which the current v2 receiv
 preserve. With `--force`, the report identifies the exact create-or-replace path; concurrent prior
 existence cannot be established by the atomic rename.
 
+For a project created before the move to oxlint and TypeScript 7, run
+`npx @s2script/sdk@latest migrate toolchain [dir]` (add `--dry-run` to preview). It updates the
+project's own tooling files and never touches sources: it deletes an unmodified scaffold
+`eslint.config.*` and removes the `eslint` and `@s2script/eslint-plugin` devDependencies, writes
+`.oxlintrc.json` with the recommended rules and adds `oxlint`, `oxlint-tsgolint` and a `lint`
+script, moves a `typescript` devDependency below 7 to the SDK's version, and in every
+`tsconfig*.json` removes `baseUrl`, makes `paths` relative, and moves `target`/`lib` to ES2026
+where they still hold an old scaffold value. A hand-written ESLint config is left in place with a
+warning, and so are its `eslint` devDependencies, the `typescript` version it needs and each
+tsconfig's `target`/`lib`. The command
+prints each change and is safe to run again. `s2s build` works without it, and prints a one-line
+reminder while there is a scaffold `eslint.config.*` or a `baseUrl` tsconfig left to migrate.
+
 This package is **types-only** — the engine injects the implementation at load time, and
 `s2s build` marks `@s2script/*` external rather than bundling it. Capabilities are imported as
 per-capability subpaths (`@s2script/sdk/entity`, `@s2script/sdk/timers`, `@s2script/sdk/clients`, …);

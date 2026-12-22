@@ -10,6 +10,7 @@ import {
 } from "../workspace/build-all.ts";
 import type { StepRunner } from "../workspace/build-all.ts";
 import { findWorkspaceRoot, loadWorkspace } from "../workspace/workspace.ts";
+import { legacyToolchainWarning } from "../migrate/toolchain.ts";
 import * as ui from "../ui/ui.ts";
 
 /** Flags that consume the following token, so it is never mistaken for the plugin directory. */
@@ -43,6 +44,7 @@ export async function run(argv: string[]): Promise<void> {
     }
 
     if (wsRoot !== null && workspaceMode) {
+      warnLegacyToolchain([wsRoot]);
       await runWorkspace(argv, wsRoot, interactive, filters, stampVersion);
       return;
     }
@@ -58,6 +60,7 @@ export async function run(argv: string[]): Promise<void> {
       );
       process.exit(1);
     }
+    warnLegacyToolchain([resolve(dir), ...(wsRoot ? [wsRoot] : [])]);
     const packagesDir = resolvePackagesDir({
       explicit: parseFlag(argv, "--packages-dir"),
       pluginDir: resolve(dir),
@@ -74,6 +77,13 @@ export async function run(argv: string[]): Promise<void> {
     console.error(String(e instanceof Error ? e.message : e));
     process.exit(1);
   }
+}
+
+/** Stale tooling files do not affect the build; say so once, on stderr, and name the fix. Called
+ *  only once the directory being built is known, so the line is about that project. */
+function warnLegacyToolchain(dirs: string[]): void {
+  const legacy = legacyToolchainWarning(dirs);
+  if (legacy !== null) console.error(legacy);
 }
 
 /**
