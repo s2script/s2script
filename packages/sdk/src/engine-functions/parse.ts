@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import ts from 'typescript5';
 import { stripJsonComments } from '../gamedata/jsonc.ts';
 import type { FunctionFileV2 } from './model.ts';
 

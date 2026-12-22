@@ -5,7 +5,11 @@
  * async function at all — copy the fields you need into plain values first. Symbol-name keyed
  * (RAW_VIEW_TYPES) so future views join with one line.
  */
-import ts from "typescript";
+import {
+  isIdentifier,
+  isImportSpecifier,
+  isTypeReferenceNode,
+} from "typescript/ast";
 import { enclosingFunction, isAsyncFunction } from "./ast.ts";
 import { walk, type CheckFinding, type GateCheck } from "./types.ts";
 
@@ -19,7 +23,7 @@ export const noAwaitInRawView: GateCheck = {
   run(sf, checker) {
     const findings: CheckFinding[] = [];
     walk(sf, (node) => {
-      if (!ts.isIdentifier(node)) return;
+      if (!isIdentifier(node)) return;
 
       // Innermost enclosing function must be async. (A node outside any function yields none and
       // is correctly not reported.)
@@ -27,7 +31,7 @@ export const noAwaitInRawView: GateCheck = {
       if (fn === null || !isAsyncFunction(fn)) return;
 
       // Skip pure type positions (import type / annotations) — they carry no runtime value.
-      if (ts.isTypeReferenceNode(node.parent) || ts.isImportSpecifier(node.parent)) return;
+      if (isTypeReferenceNode(node.parent) || isImportSpecifier(node.parent)) return;
 
       const t = checker.typeAt(node);
       const name = checker.symbolName(t) ?? checker.aliasName(t);

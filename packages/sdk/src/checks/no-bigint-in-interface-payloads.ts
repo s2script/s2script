@@ -9,7 +9,12 @@
  * and the contract-typed ones (`TypedPublishHandle`, `TypedInterfaceHandle`).
  * Fix: carry 64-bit as a decimal string (String(v)).
  */
-import ts from "typescript";
+import {
+  isCallExpression,
+  isIdentifier,
+  isPropertyAccessExpression,
+  type Node,
+} from "typescript/ast";
 import type { GateChecker, GateType } from "./checker.ts";
 import { walk, type CheckFinding, type GateCheck } from "./types.ts";
 
@@ -60,16 +65,16 @@ export const noBigintInInterfacePayloads: GateCheck = {
   name: "s2script/no-bigint-in-interface-payloads",
   run(sf, checker) {
     const findings: CheckFinding[] = [];
-    const report = (node: ts.Node): void => {
+    const report = (node: Node): void => {
       findings.push({ node, message: MESSAGE });
     };
 
     walk(sf, (node) => {
-      if (!ts.isCallExpression(node)) return;
+      if (!isCallExpression(node)) return;
       const callee = node.expression;
 
       // A method call on a handle is a wire crossing whatever it returns, so it is decided first.
-      if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.name)) {
+      if (isPropertyAccessExpression(callee) && isIdentifier(callee.name)) {
         const method = callee.name.text;
         const recv = handleKind(checker, checker.typeAt(callee.expression));
 

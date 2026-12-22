@@ -1,27 +1,56 @@
 /**
  * Syntax helpers shared by the gate checks: function boundaries and the load-window locator.
  */
-import ts from "typescript";
+import {
+  ModifierFlags,
+  getCombinedModifierFlags,
+  isArrowFunction,
+  isCallExpression,
+  isConstructorDeclaration,
+  isExportAssignment,
+  isFunctionDeclaration,
+  isFunctionExpression,
+  isGetAccessorDeclaration,
+  isIdentifier,
+  isImportDeclaration,
+  isMethodDeclaration,
+  isNamedImports,
+  isParenthesizedExpression,
+  isSetAccessorDeclaration,
+  isStringLiteral,
+  isVariableStatement,
+  type ArrowFunction,
+  type ConstructorDeclaration,
+  type Declaration,
+  type Expression,
+  type FunctionDeclaration,
+  type FunctionExpression,
+  type GetAccessorDeclaration,
+  type MethodDeclaration,
+  type Node,
+  type SetAccessorDeclaration,
+  type SourceFile,
+} from "typescript/ast";
 
 export type FunctionNode =
-  | ts.ArrowFunction
-  | ts.FunctionExpression
-  | ts.FunctionDeclaration
-  | ts.MethodDeclaration
-  | ts.ConstructorDeclaration
-  | ts.GetAccessorDeclaration
-  | ts.SetAccessorDeclaration;
+  | ArrowFunction
+  | FunctionExpression
+  | FunctionDeclaration
+  | MethodDeclaration
+  | ConstructorDeclaration
+  | GetAccessorDeclaration
+  | SetAccessorDeclaration;
 
 /** True for any function-ish node (the nesting boundary the checks care about). */
-export function isFunctionNode(n: ts.Node): n is FunctionNode {
+export function isFunctionNode(n: Node): n is FunctionNode {
   return (
-    ts.isArrowFunction(n) ||
-    ts.isFunctionExpression(n) ||
-    ts.isFunctionDeclaration(n) ||
-    ts.isMethodDeclaration(n) ||
-    ts.isConstructorDeclaration(n) ||
-    ts.isGetAccessorDeclaration(n) ||
-    ts.isSetAccessorDeclaration(n)
+    isArrowFunction(n) ||
+    isFunctionExpression(n) ||
+    isFunctionDeclaration(n) ||
+    isMethodDeclaration(n) ||
+    isConstructorDeclaration(n) ||
+    isGetAccessorDeclaration(n) ||
+    isSetAccessorDeclaration(n)
   );
 }
 
@@ -31,12 +60,12 @@ export function isFunctionNode(n: ts.Node): n is FunctionNode {
  * A method's or accessor's own name sits outside that function: `{ async [key]() {} }` evaluates
  * `key` in the enclosing scope, so a member is skipped when the walk arrives through its name.
  */
-export function enclosingFunction(node: ts.Node): FunctionNode | null {
-  let child: ts.Node = node;
-  for (let cur: ts.Node | undefined = node.parent; cur !== undefined; child = cur, cur = cur.parent) {
+export function enclosingFunction(node: Node): FunctionNode | null {
+  let child: Node = node;
+  for (let cur: Node | undefined = node.parent; cur !== undefined; child = cur, cur = cur.parent) {
     if (!isFunctionNode(cur)) continue;
     const viaName =
-      (ts.isMethodDeclaration(cur) || ts.isGetAccessorDeclaration(cur) || ts.isSetAccessorDeclaration(cur)) &&
+      (isMethodDeclaration(cur) || isGetAccessorDeclaration(cur) || isSetAccessorDeclaration(cur)) &&
       cur.name === child;
     if (!viaName) return cur;
   }
@@ -44,21 +73,21 @@ export function enclosingFunction(node: ts.Node): FunctionNode | null {
 }
 
 export function isAsyncFunction(fn: FunctionNode): boolean {
-  return (ts.getCombinedModifierFlags(fn) & ts.ModifierFlags.Async) !== 0;
+  return (getCombinedModifierFlags(fn) & ModifierFlags.Async) !== 0;
 }
 
-export function skipParentheses(expr: ts.Expression): ts.Expression {
+export function skipParentheses(expr: Expression): Expression {
   let e = expr;
-  while (ts.isParenthesizedExpression(e)) e = e.expression;
+  while (isParenthesizedExpression(e)) e = e.expression;
   return e;
 }
 
-export type LoadWindowNode = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration;
+export type LoadWindowNode = ArrowFunction | FunctionExpression | FunctionDeclaration;
 
 /** A NAMED export: `export default function OnPluginStart` is not the export the loader calls. */
-function isExported(node: ts.Node): boolean {
-  const flags = ts.getCombinedModifierFlags(node as ts.Declaration);
-  return (flags & ts.ModifierFlags.Export) !== 0 && (flags & ts.ModifierFlags.Default) === 0;
+function isExported(node: Node): boolean {
+  const flags = getCombinedModifierFlags(node as Declaration);
+  return (flags & ModifierFlags.Export) !== 0 && (flags & ModifierFlags.Default) === 0;
 }
 
 /**
@@ -66,14 +95,14 @@ function isExported(node: ts.Node): boolean {
  * barrel). Import-source matching (not scope analysis) keeps it simple; shadowing `plugin` between
  * the import and the export is not a pattern worth chasing.
  */
-export function findFactory(sf: ts.SourceFile): LoadWindowNode | null {
+export function findFactory(sf: SourceFile): LoadWindowNode | null {
   let pluginLocal: string | null = null;
   for (const stmt of sf.statements) {
-    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    if (!isImportDeclaration(stmt) || !isStringLiteral(stmt.moduleSpecifier)) continue;
     const source = stmt.moduleSpecifier.text;
     if (source !== "@s2script/sdk/plugin" && source !== "@s2script/sdk") continue;
     const bindings = stmt.importClause?.namedBindings;
-    if (bindings === undefined || !ts.isNamedImports(bindings)) continue;
+    if (bindings === undefined || !isNamedImports(bindings)) continue;
     for (const spec of bindings.elements) {
       if ((spec.propertyName ?? spec.name).text === "plugin") pluginLocal = spec.name.text;
     }
@@ -81,29 +110,29 @@ export function findFactory(sf: ts.SourceFile): LoadWindowNode | null {
   if (pluginLocal === null) return null;
 
   for (const stmt of sf.statements) {
-    if (!ts.isExportAssignment(stmt) || stmt.isExportEquals === true) continue;
+    if (!isExportAssignment(stmt) || stmt.isExportEquals === true) continue;
     const d = stmt.expression;
-    if (ts.isCallExpression(d) && ts.isIdentifier(d.expression) && d.expression.text === pluginLocal) {
+    if (isCallExpression(d) && isIdentifier(d.expression) && d.expression.text === pluginLocal) {
       const a = d.arguments[0];
-      if (a !== undefined && (ts.isArrowFunction(a) || ts.isFunctionExpression(a))) return a;
+      if (a !== undefined && (isArrowFunction(a) || isFunctionExpression(a))) return a;
     }
   }
   return null;
 }
 
 /** `export function OnPluginStart` / `export const OnPluginStart = <function>`. */
-export function findOnPluginStart(sf: ts.SourceFile): LoadWindowNode | null {
+export function findOnPluginStart(sf: SourceFile): LoadWindowNode | null {
   for (const stmt of sf.statements) {
-    if (ts.isFunctionDeclaration(stmt) && isExported(stmt) && stmt.name?.text === "OnPluginStart") {
+    if (isFunctionDeclaration(stmt) && isExported(stmt) && stmt.name?.text === "OnPluginStart") {
       return stmt;
     }
-    if (ts.isVariableStatement(stmt) && isExported(stmt)) {
+    if (isVariableStatement(stmt) && isExported(stmt)) {
       for (const decl of stmt.declarationList.declarations) {
         if (
-          ts.isIdentifier(decl.name) &&
+          isIdentifier(decl.name) &&
           decl.name.text === "OnPluginStart" &&
           decl.initializer !== undefined &&
-          (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer))
+          (isArrowFunction(decl.initializer) || isFunctionExpression(decl.initializer))
         ) {
           return decl.initializer;
         }
@@ -114,6 +143,6 @@ export function findOnPluginStart(sf: ts.SourceFile): LoadWindowNode | null {
 }
 
 /** Load-window body: a leftover `plugin()` factory, or `export function OnPluginStart`. */
-export function findLoadWindow(sf: ts.SourceFile): LoadWindowNode | null {
+export function findLoadWindow(sf: SourceFile): LoadWindowNode | null {
   return findFactory(sf) ?? findOnPluginStart(sf);
 }

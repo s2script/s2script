@@ -7,7 +7,8 @@
  * them with the checker of the typecheck gate's own program. A different checker implementation
  * only has to provide this interface; the checks themselves never call the compiler API for types.
  */
-import ts from "typescript";
+import { IndexKind, SymbolFlags, TypeFlags, type Program, type Symbol as TsSymbol, type Type } from "typescript/sync";
+import { SyntaxKind, isTypeAliasDeclaration, isTypeReferenceNode, type Node } from "typescript/ast";
 
 /** An opaque type handle. Only a {@link GateChecker} can produce or inspect one. */
 export interface GateType {
@@ -21,7 +22,7 @@ export interface GateProperty {
 
 export interface GateChecker {
   /** The type of an expression (or of the entity an identifier names). */
-  typeAt(node: ts.Node): GateType;
+  typeAt(node: Node): GateType;
   /** The name of the type's own symbol (`interface Foo` -> "Foo"), if it has one. */
   symbolName(type: GateType): string | undefined;
   /** The name of the type alias this type was written through (`type Foo<T> = ...` -> "Foo"). */
@@ -49,32 +50,32 @@ export interface GateChecker {
   returnTypes(type: GateType): readonly GateType[];
 }
 
-const wrap = (t: ts.Type): GateType => t as unknown as GateType;
-const unwrap = (t: GateType): ts.Type => t as unknown as ts.Type;
+const wrap = (t: Type): GateType => t as unknown as GateType;
+const unwrap = (t: GateType): Type => t as unknown as Type;
 
-export function createGateChecker(program: ts.Program): GateChecker {
-  const checker = program.getTypeChecker();
+export function createGateChecker(program: Program): GateChecker {
+  const checker = program.getProject().checker;
 
-  const typeOfProperty = (prop: ts.Symbol): ts.Type | undefined => {
-    const decl = prop.valueDeclaration ?? prop.declarations?.[0];
-    return decl === undefined ? undefined : checker.getTypeOfSymbolAtLocation(prop, decl);
-  };
+  // A property with no declaration has no type the checks should trust (the same rule as before).
+  const declared = (prop: TsSymbol): boolean =>
+    (prop.valueDeclaration ?? prop.declarations[0]) !== undefined;
 
   return {
     typeAt: (node) => wrap(checker.getTypeAtLocation(node)),
-    symbolName: (type) => unwrap(type).getSymbol()?.getName(),
-    aliasName: (type) => unwrap(type).aliasSymbol?.getName(),
+    symbolName: (type) => unwrap(type).getSymbol()?.name,
+    aliasName: (type) => unwrap(type).getAliasSymbol()?.name,
     aliasChain: (type) => {
       const names: string[] = [];
-      const seen = new Set<ts.Symbol>();
-      let sym = unwrap(type).aliasSymbol;
-      while (sym !== undefined && !seen.has(sym)) {
-        seen.add(sym);
-        names.push(sym.getName());
-        const decl = sym.declarations?.find(ts.isTypeAliasDeclaration);
-        if (decl === undefined || !ts.isTypeReferenceNode(decl.type)) break;
+      const seen = new Set<number>();
+      let sym = unwrap(type).getAliasSymbol();
+      while (sym !== undefined && !seen.has(sym.id)) {
+        seen.add(sym.id);
+        names.push(sym.name);
+        const handle = sym.declarations.find((d) => d.kind === SyntaxKind.TypeAliasDeclaration);
+        const decl = handle?.resolve();
+        if (decl === undefined || !isTypeAliasDeclaration(decl) || !isTypeReferenceNode(decl.type)) break;
         let target = checker.getSymbolAtLocation(decl.type.typeName);
-        if (target !== undefined && (target.flags & ts.SymbolFlags.Alias) !== 0) {
+        if (target !== undefined && (target.flags & SymbolFlags.Alias) !== 0) {
           target = checker.getAliasedSymbol(target);
         }
         sym = target;
@@ -82,33 +83,31 @@ export function createGateChecker(program: ts.Program): GateChecker {
       return names;
     },
     nonNullable: (type) => wrap(checker.getNonNullableType(unwrap(type))),
-    isBigInt: (type) => (unwrap(type).flags & ts.TypeFlags.BigIntLike) !== 0,
+    isBigInt: (type) => (unwrap(type).flags & TypeFlags.BigIntLike) !== 0,
     parts: (type) => {
       const t = unwrap(type);
-      return t.isUnionOrIntersection() ? t.types.map(wrap) : null;
+      return t.isUnionType() || t.isIntersectionType() ? t.getTypes().map(wrap) : null;
     },
     unionParts: (type) => {
       const t = unwrap(type);
-      return t.isUnion() ? t.types.map(wrap) : [type];
+      return t.isUnionType() ? t.getTypes().map(wrap) : [type];
     },
     numberIndexType: (type) => {
-      const t = checker.getIndexTypeOfType(unwrap(type), ts.IndexKind.Number);
+      const t = checker.getIndexTypeOfType(unwrap(type), IndexKind.Number);
       return t === undefined ? undefined : wrap(t);
     },
     properties: (type) => {
       const t = unwrap(type);
-      if ((t.getFlags() & ts.TypeFlags.Object) === 0) return [];
-      const out: GateProperty[] = [];
-      for (const prop of t.getProperties()) {
-        const propType = typeOfProperty(prop);
-        if (propType !== undefined) out.push({ name: prop.getName(), type: wrap(propType) });
-      }
-      return out;
+      if ((t.flags & TypeFlags.Object) === 0) return [];
+      const props = t.getProperties().filter(declared);
+      if (props.length === 0) return [];
+      // One request for every property's type: the checker lives in another process.
+      const types = checker.getTypeOfSymbol(props);
+      return props.map((prop, i) => ({ name: prop.name, type: wrap(types[i]) }));
     },
     propertyType: (type, name) => {
       const prop = unwrap(type).getProperty(name);
-      const propType = prop === undefined ? undefined : typeOfProperty(prop);
-      return propType === undefined ? undefined : wrap(propType);
+      return prop === undefined || !declared(prop) ? undefined : wrap(checker.getTypeOfSymbol(prop));
     },
     returnTypes: (type) => unwrap(type).getCallSignatures().map((sig) => wrap(sig.getReturnType())),
   };

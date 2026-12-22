@@ -1,7 +1,7 @@
 // Doc-coverage analyzer for the author-facing .d.ts stubs (the intellisense surface).
 // Flags every exported symbol / member lacking its OWN /** */ doc comment.
 // The per-file banner (a /** at file offset 0) does NOT satisfy a symbol.
-import ts from "typescript";
+import ts from "typescript5";
 import { readFileSync } from "node:fs";
 
 export interface Gap {

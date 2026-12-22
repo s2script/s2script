@@ -5,7 +5,14 @@
  * innermost function IS the load-window function: handlers/helpers are outside this check's
  * contract.
  */
-import ts from "typescript";
+import {
+  SyntaxKind,
+  isAwaitExpression,
+  isBinaryExpression,
+  isExpressionStatement,
+  isVoidExpression,
+  type Expression,
+} from "typescript/ast";
 import { enclosingFunction, findLoadWindow, skipParentheses } from "./ast.ts";
 import type { GateChecker, GateType } from "./checker.ts";
 import { walk, type CheckFinding, type GateCheck } from "./types.ts";
@@ -21,11 +28,11 @@ function isThenable(checker: GateChecker, type: GateType): boolean {
   return false;
 }
 
-function isAssignment(expr: ts.Expression): boolean {
+function isAssignment(expr: Expression): boolean {
   return (
-    ts.isBinaryExpression(expr) &&
-    expr.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-    expr.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    isBinaryExpression(expr) &&
+    expr.operatorToken.kind >= SyntaxKind.FirstAssignment &&
+    expr.operatorToken.kind <= SyntaxKind.LastAssignment
   );
 }
 
@@ -37,12 +44,12 @@ export const noFloatingPromiseInFactory: GateCheck = {
 
     const findings: CheckFinding[] = [];
     walk(factory, (node) => {
-      if (!ts.isExpressionStatement(node)) return;
+      if (!isExpressionStatement(node)) return;
       // Innermost enclosing function must be the load-window function itself.
       if (enclosingFunction(node) !== factory) return;
 
       const expr = skipParentheses(node.expression);
-      if (ts.isAwaitExpression(expr) || ts.isVoidExpression(expr) || isAssignment(expr)) return;
+      if (isAwaitExpression(expr) || isVoidExpression(expr) || isAssignment(expr)) return;
 
       if (isThenable(checker, checker.typeAt(expr))) findings.push({ node, message: MESSAGE });
     });

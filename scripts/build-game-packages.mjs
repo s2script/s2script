@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import ts from "typescript5";
 import { stripJsonComments } from "../packages/sdk/src/gamedata/jsonc.ts";
 import { parseFunctionFile } from "../packages/sdk/src/engine-functions/parse.ts";
 import { normalizeFunctions } from "../packages/sdk/src/engine-functions/normalize.ts";

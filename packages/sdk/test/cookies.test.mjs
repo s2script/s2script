@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import ts from 'typescript';
+import ts from 'typescript5';
 const prelude=readFileSync(new URL('../../../core/js/prelude.js',import.meta.url),'utf8');
 const source=prelude.slice(prelude.indexOf('  var __s2_cookie_defs'),prelude.indexOf('  // --- @s2script/http'));
 function fixture() {

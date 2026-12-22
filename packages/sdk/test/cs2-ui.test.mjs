@@ -6,7 +6,7 @@ import assert from "node:assert";
 import vm from "node:vm";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import ts from "typescript5";
 import { cs2AddonBundle, cs2AdapterContracts } from "./cs2-addon.mjs";
 import { sharedSwitchFixture } from "../../../games/cs2/js/shared-switch-fixture.js";
 import { installClientHost } from "./client-host.mjs";

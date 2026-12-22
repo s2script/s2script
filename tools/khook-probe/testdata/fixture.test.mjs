@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript5';
 
 const fixturePath = new URL('../../../examples/khook-acceptance/src/plugin.ts', import.meta.url);
 const source = fs.readFileSync(fixturePath, 'utf8');

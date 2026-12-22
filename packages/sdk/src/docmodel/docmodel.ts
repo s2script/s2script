@@ -3,7 +3,7 @@
 // (banner, per-symbol signature + summary + @param/@returns/@throws/@example) so the
 // website can generate its module reference from the shipped types — the single source
 // of truth — instead of a hand-curated list that drifts.
-import ts from "typescript";
+import ts from "typescript5";
 import { readFileSync } from "node:fs";
 
 export type SymbolKind =

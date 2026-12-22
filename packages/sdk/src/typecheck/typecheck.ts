@@ -1,4 +1,13 @@
-import ts from "typescript";
+import {
+  ModuleKind,
+  ModuleResolutionKind,
+  ScriptTarget,
+  flattenDiagnosticMessage,
+  type Diagnostic,
+  type Program,
+  type RawCompilerOptions,
+} from "typescript/sync";
+import { createFileSystemLayer } from "typescript/fs";
 import { loadPluginGamedata } from "../gamedata/load.ts";
 import { generateGamedataTypes, generateHookTypes } from "../gamedata/gen-types.ts";
 import { loadEngineFunctions } from "../engine-functions/archive.ts";
@@ -21,7 +30,8 @@ import {
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { resolvePackagesDir } from "../packages-resolve.ts";
-import { sharedProgramOptions } from "../tsconfig-shared.ts";
+import { sharedSyncOptions } from "../tsconfig-shared.ts";
+import { retainSnapshot, tsApi } from "../tsapi.ts";
 import { localContractPath } from "../contracts.ts";
 import { resolveSiblingContracts } from "../workspace/siblings.ts";
 import { resolveLibraries } from "../libraries.ts";
@@ -36,7 +46,9 @@ export interface TypecheckDiag {
 export interface TypecheckResult {
   ok: boolean;
   diagnostics: TypecheckDiag[];
-  program?: ts.Program;
+  /** The checked program, for the checks that run after the gate. It stays readable until the
+   *  next `typecheckPlugin` call, which releases it. */
+  program?: Program;
   interfaceContracts?: Record<string, WireContract>;
   contractPaths?: Record<string, string>;
 }
@@ -165,7 +177,7 @@ export function typecheckPlugin(
   // Empty for a non-workspace plugin, so every existing build is bit-identical (§11).
   const { siblings } = resolveSiblingContracts(absDir, allDeclaredDeps);
 
-  const contractPaths: Record<string, string[]> = Object.create(null);
+  const contractPaths: Record<string, string[]> = {};
   for (const d of allDeclaredDeps) {
     const sibling = siblings.get(d);
     if (sibling !== undefined) {
@@ -199,7 +211,7 @@ export function typecheckPlugin(
   // `.s2script/extensions/<name>/index.d.ts` (what `sm ext types <name>` prints on a server that
   // has it) wins; otherwise the extension's own npm package, found through node_modules. Neither
   // present is TS2307, a real error.
-  const extensionPaths: Record<string, string[]> = Object.create(null);
+  const extensionPaths: Record<string, string[]> = {};
   for (const name of Object.keys(s2.extensions ?? {})) {
     const local = join(absDir, ".s2script", "extensions", name, "index.d.ts");
     if (existsSync(local)) extensionPaths[name] = [local];
@@ -277,29 +289,29 @@ export function typecheckPlugin(
       !libraryNames.has(d)
   );
 
-  const options: ts.CompilerOptions = {
+  // TypeScript 7 has no `baseUrl`, so every `paths` target is absolute.
+  const paths: Record<string, string[]> = {
+    // Builtins: the root barrel `@s2script/sdk` → packages/sdk/index.d.ts; subpaths
+    // `@s2script/sdk/<cap>` → packages/sdk/<cap>.d.ts. The `@s2script/*` fallback serves
+    // @s2script/cs2 → packages/cs2/index.d.ts (and would also hit sdk/index.d.ts; the exact
+    // `@s2script/sdk` entry makes the barrel obvious). tsc picks the longest matching prefix,
+    // so `@s2script/sdk/*` wins for capability imports.
+    "@s2script/sdk": [join(packagesDir, "sdk", "index.d.ts")],
+    "@s2script/sdk/*": [join(packagesDir, "sdk", "*.d.ts")],
+    // Game-package SUBPATHS (e.g. @s2script/cs2/econ -> packages/cs2/econ.d.ts). Needed because
+    // the `@s2script/*` fallback below maps to `<pkg>/index.d.ts`, which cannot express a
+    // subpath. tsc picks the longest matching prefix, so this wins for cs2 subpath imports.
+    "@s2script/cs2/*": [join(packagesDir, "cs2", "*.d.ts")],
+    "@s2script/*": [join(packagesDir, "*", "index.d.ts")],
+    ...contractPaths,
+    ...libraryPaths,
+    ...extensionPaths,
+  };
+  const options: RawCompilerOptions = {
     // Accept explicit `.ts` import extensions (node type-stripping requires them for source-to-source
     // imports; esbuild strips them at bundle time). Backward-compatible — extensionless imports still resolve.
-    ...sharedProgramOptions(ts),
-    // No `baseUrl`: TypeScript 7 rejects it (TS5102), and a `paths` program built through the API
-    // has no tsconfig directory to resolve relative substitutions against. Every entry is absolute.
-    paths: {
-      // Builtins: the root barrel `@s2script/sdk` → packages/sdk/index.d.ts; subpaths
-      // `@s2script/sdk/<cap>` → packages/sdk/<cap>.d.ts. The `@s2script/*` fallback serves
-      // @s2script/cs2 → packages/cs2/index.d.ts (and would also hit sdk/index.d.ts; the exact
-      // `@s2script/sdk` entry makes the barrel obvious). tsc picks the longest matching prefix,
-      // so `@s2script/sdk/*` wins for capability imports.
-      "@s2script/sdk": [join(packagesDir, "sdk", "index.d.ts")],
-      "@s2script/sdk/*": [join(packagesDir, "sdk", "*.d.ts")],
-      // Game-package SUBPATHS (e.g. @s2script/cs2/econ -> packages/cs2/econ.d.ts). Needed because
-      // the `@s2script/*` fallback below maps to `<pkg>/index.d.ts`, which cannot express a
-      // subpath. tsc picks the longest matching prefix, so this wins for cs2 subpath imports.
-      "@s2script/cs2/*": [join(packagesDir, "cs2", "*.d.ts")],
-      "@s2script/*": [join(packagesDir, "*", "index.d.ts")],
-      ...contractPaths,
-      ...libraryPaths,
-      ...extensionPaths,
-    },
+    ...sharedSyncOptions({ ModuleKind, ModuleResolutionKind, ScriptTarget }),
+    paths,
   };
 
   const virtualDeclarations = gamedataDeclarations(absDir, pkg);
@@ -339,7 +351,7 @@ export function typecheckPlugin(
               )
               .join("\n")
         );
-        options.paths![name] = [wrapper];
+        paths[name] = [wrapper];
       }
       writeFileSync(
         generatedPath,
@@ -369,54 +381,36 @@ export function typecheckPlugin(
       );
       rootNames.push(stub);
     }
-    const host = ts.createCompilerHost(options);
-    const originalReadFile = host.readFile.bind(host);
-    const originalFileExists = host.fileExists.bind(host);
-    host.readFile = (file) => virtualDeclarations.get(resolve(file)) ?? originalReadFile(file);
-    host.fileExists = (file) => virtualDeclarations.has(resolve(file)) || originalFileExists(file);
-    const originalGetSourceFile = host.getSourceFile.bind(host);
-    host.getSourceFile = (file, languageVersion, onError, shouldCreateNewSourceFile) => {
-      const text = virtualDeclarations.get(resolve(file));
-      return text === undefined
-        ? originalGetSourceFile(file, languageVersion, onError, shouldCreateNewSourceFile)
-        : ts.createSourceFile(file, text, languageVersion);
-    };
-    const program = ts.createProgram(rootNames, options, host);
-    const diags = [
+    // The derived declarations exist only in memory: a layer over the real filesystem serves
+    // them to the compiler, so a standalone typecheck writes nothing.
+    const snapshot = tsApi().createSnapshot({
+      fileSystem: createFileSystemLayer(
+        [...virtualDeclarations].map(([file, text]) => [resolve(file), text] as const)
+      ),
+      createPrograms: [
+        { rootFiles: rootNames.map((file) => resolve(file)), compilerOptions: options },
+      ],
+    });
+    retainSnapshot(snapshot);
+    const program: Program = snapshot.operation.createdPrograms[0];
+    const out: TypecheckDiag[] = [
       ...program.getSyntacticDiagnostics(),
       ...program.getSemanticDiagnostics(),
       ...program.getGlobalDiagnostics(),
-      ...(protocol2
-        ? checkInteropCalls(
-            program,
-            authoritativePaths,
-            ownNames,
-            generatedPath,
-            absDir,
-            new Set(allDeclaredDeps),
-            new Set(Object.keys(s2.optionalPluginDependencies ?? {})),
-            packagesDir
-          )
-        : []),
-    ];
-    const out: TypecheckDiag[] = diags.map((d) => {
-      let file = "?",
-        line = 0,
-        col = 0;
-      if (d.file && d.start !== undefined) {
-        const lc = d.file.getLineAndCharacterOfPosition(d.start);
-        file = d.file.fileName;
-        line = lc.line + 1;
-        col = lc.character + 1;
-      }
-      return {
-        file,
-        line,
-        col,
-        code: d.code,
-        message: ts.flattenDiagnosticMessageText(d.messageText, "\n"),
-      };
-    });
+    ].map(toDiag);
+    if (protocol2)
+      out.push(
+        ...checkInteropCalls(
+          program,
+          authoritativePaths,
+          ownNames,
+          generatedPath,
+          absDir,
+          new Set(allDeclaredDeps),
+          new Set(Object.keys(s2.optionalPluginDependencies ?? {})),
+          packagesDir
+        )
+      );
     return {
       ok: out.length === 0,
       diagnostics: out,
@@ -427,6 +421,17 @@ export function typecheckPlugin(
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+function toDiag(d: Diagnostic): TypecheckDiag {
+  const located = d.fileName !== undefined && d.startPosition !== undefined;
+  return {
+    file: located ? d.fileName! : "?",
+    line: located ? d.startPosition!.line + 1 : 0,
+    col: located ? d.startPosition!.character + 1 : 0,
+    code: d.code,
+    message: flattenDiagnosticMessage(d, "\n"),
+  };
 }
 
 export function formatDiagnostics(diags: TypecheckDiag[]): string {

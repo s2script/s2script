@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import ts from "typescript";
+import { ModuleKind, ModuleResolutionKind, ScriptTarget, flattenDiagnosticMessage } from "typescript/sync";
+import { tsApi } from "../src/tsapi.ts";
 import { runGateChecks, formatCheckDiagnostics, GATE_CHECKS } from "../src/checks/index.ts";
 import { noFloatingPromiseInFactory } from "../src/checks/no-floating-promise-in-factory.ts";
 import { noBigintInInterfacePayloads } from "../src/checks/no-bigint-in-interface-payloads.ts";
@@ -25,13 +26,18 @@ after(() => {
 const OPTIONS = {
   strict: true,
   noEmit: true,
-  module: ts.ModuleKind.ESNext,
-  moduleResolution: ts.ModuleResolutionKind.Bundler,
-  target: ts.ScriptTarget.ES2020,
-  lib: ["lib.es2020.d.ts"],
+  module: ModuleKind.ESNext,
+  moduleResolution: ModuleResolutionKind.Bundler,
+  target: ScriptTarget.ES2020,
+  lib: ["es2020"],
   types: [],
   skipLibCheck: true,
 };
+
+function createProgram(rootFiles, compilerOptions) {
+  return tsApi().createSnapshot({ createPrograms: [{ rootFiles, compilerOptions }] }).operation
+    .createdPrograms[0];
+}
 
 /**
  * Run `checks` over `code`. `sdk: "stubs"` resolves `@s2script/sdk/*` to the small ambient stubs
@@ -45,13 +51,17 @@ function run(code, checks, { sdk = "stubs", typeClean = false } = {}) {
   writeFileSync(file, code);
   const program =
     sdk === "stubs"
-      ? ts.createProgram([file, stubs], OPTIONS)
-      : ts.createProgram([file, join(sdkDir, "globals.d.ts")], {
+      ? createProgram([file, stubs], OPTIONS)
+      : createProgram([file, join(sdkDir, "globals.d.ts")], {
           ...OPTIONS,
           paths: { "@s2script/sdk": [join(sdkDir, "index.d.ts")], "@s2script/sdk/*": [join(sdkDir, "*.d.ts")] },
         });
   if (typeClean) {
-    const errors = ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"));
+    const errors = [
+      ...program.getSyntacticDiagnostics(),
+      ...program.getSemanticDiagnostics(),
+      ...program.getGlobalDiagnostics(),
+    ].map((d) => flattenDiagnosticMessage(d, "\n"));
     assert.deepEqual(errors, [], "the case must typecheck — the finding is check-only");
   }
   return runGateChecks(dir, program, checks);
@@ -428,7 +438,7 @@ test("only the plugin's own sources are checked — never a file outside its dir
   const bad = `import { Database } from "@s2script/sdk/db";\nexport function OnPluginStart(): void { Database.open("x"); }\n`;
   writeFileSync(join(other, "lib.ts"), bad);
   writeFileSync(join(dir, "file.ts"), `export * from ${JSON.stringify(join(other, "lib.ts"))};\n`);
-  const program = ts.createProgram([join(dir, "file.ts"), stubs], OPTIONS);
+  const program = createProgram([join(dir, "file.ts"), stubs], OPTIONS);
   assert.equal(runGateChecks(dir, program).errorCount, 0);
   assert.equal(runGateChecks(other, program).errorCount, 1);
 });
@@ -443,6 +453,6 @@ test("src/dist is plugin source; the top-level dist and dot-directories are not"
     writeFileSync(file, bad);
     return file;
   });
-  const r = runGateChecks(dir, ts.createProgram([...files, stubs], OPTIONS));
+  const r = runGateChecks(dir, createProgram([...files, stubs], OPTIONS));
   assert.deepEqual(r.diagnostics.map((d) => d.file), [files[0]]);
 });
