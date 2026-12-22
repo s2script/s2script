@@ -10796,6 +10796,9 @@ mod realm_tests;
 #[path = "tests/extensions.rs"]
 mod extensions_tests;
 
+#[path = "tests/es2026.rs"]
+mod es2026_tests;
+
 #[path = "tests/usercmd_post.rs"]
 mod usercmd_post;
 

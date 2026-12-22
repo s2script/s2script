@@ -10,6 +10,7 @@
  * library is one self-contained file and there is no transitive graph anywhere.
  */
 
+import { pluginEsbuildOptions } from "./tsconfig-shared.ts";
 import * as esbuild from "esbuild";
 import { zipSync } from "fflate";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } from "node:fs";
@@ -92,7 +93,7 @@ export async function buildLibrary(dir: string, packagesDir?: string): Promise<s
     // through both bundles. Everything else — including this library's own libraries
     // — is inlined, which is what makes a .s2lib self-contained.
     external: ["@s2script/*"],
-    target: "es2020",
+    ...pluginEsbuildOptions(absDir),
     mainFields: ["module", "main"],
     // A vendored library's directory is already named for its package, so `nodePaths` alone
     // resolves it. A WORKSPACE-sibling library (librariesResolved.siblingDirs) is not, hence the

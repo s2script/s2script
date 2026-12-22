@@ -25,6 +25,7 @@ import { assertNoNpmRuntimeDeps } from "./npm-deps-gate.ts";
 import { packageKind, buildLibrary } from "./build-library.ts";
 import { scanPluginProgram } from "./publish-scan.ts";
 import { runGateChecks } from "./checks/index.ts";
+import { pluginEsbuildOptions } from "./tsconfig-shared.ts";
 import { loadPluginGamedata } from "./gamedata/load.ts";
 import { generateGamedataTypes, generateHookTypes } from "./gamedata/gen-types.ts";
 import { loadEngineFunctions, engineFunctionsArchive, engineFunctionsManifest } from "./engine-functions/archive.ts";
@@ -352,7 +353,7 @@ export async function buildPlugin(dir: string, packagesDir?: string): Promise<st
     platform: "neutral",
     format: "cjs",
     external,
-    target: "es2024",
+    ...pluginEsbuildOptions(absDir),
     // platform:"neutral" defaults mainFields to EMPTY, so a workspace-sibling package that
     // declares `main` (rather than `exports`) fails to resolve with an undiagnosable error.
     // Set it explicitly so a monorepo plugin bundles whichever field the author wrote.
