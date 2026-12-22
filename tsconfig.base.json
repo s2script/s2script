@@ -9,11 +9,10 @@
     "lib": ["ES2024"],
     "types": [],
     "allowImportingTsExtensions": true,
-    "baseUrl": "packages",
     "paths": {
-      "@s2script/sdk": ["sdk/index.d.ts"],
-      "@s2script/sdk/*": ["sdk/*.d.ts"],
-      "@s2script/*": ["*/index.d.ts"]
+      "@s2script/sdk": ["./packages/sdk/index.d.ts"],
+      "@s2script/sdk/*": ["./packages/sdk/*.d.ts"],
+      "@s2script/*": ["./packages/*/index.d.ts"]
     },
     "skipLibCheck": true
   }
