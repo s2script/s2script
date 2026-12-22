@@ -228,9 +228,9 @@ PYEOF
 
 # Keep each published npm package's license texts in lockstep with licenses/. npm always
 # includes LICENSE* files in the tarball, so consumers get the actual terms the package's
-# SPDX field names — without hand-maintaining six copies.
-for pkg in packages/sdk packages/cs2 packages/eslint-plugin; do
+# SPDX field names — without hand-maintaining four copies.
+for pkg in packages/sdk packages/cs2; do
     cp licenses/MIT.txt        "$pkg/LICENSE-MIT"
     cp licenses/Apache-2.0.txt "$pkg/LICENSE-APACHE"
 done
-echo "gen-licenses: synced LICENSE-MIT + LICENSE-APACHE into packages/{sdk,cs2,eslint-plugin}"
+echo "gen-licenses: synced LICENSE-MIT + LICENSE-APACHE into packages/{sdk,cs2}"

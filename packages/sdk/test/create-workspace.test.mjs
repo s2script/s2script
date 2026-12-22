@@ -15,6 +15,11 @@ import { fileURLToPath } from "node:url";
 
 import { createWorkspace } from "../src/create/workspace.ts";
 import { createPlugin } from "../src/create/create.ts";
+import {
+  OXLINT_VERSION,
+  OXLINT_TSGOLINT_VERSION,
+  recommendedOxlintConfig,
+} from "../src/lint/oxlint-recommended.ts";
 import { typecheckPlugin } from "../src/typecheck/typecheck.ts";
 import { sharedCompilerOptionsJson } from "../src/tsconfig-shared.ts";
 import { run as createRun } from "../src/commands/create.ts";
@@ -61,7 +66,13 @@ test("createWorkspace writes package.json with BOTH workspaces and s2script.work
   // create.ts's single-plugin scaffold already proves for a standalone plugin.
   assert.match(pkg.devDependencies["@s2script/sdk"], /^file:/);
   assert.match(pkg.devDependencies["@s2script/cs2"], /^file:/);
-  assert.match(pkg.devDependencies["@s2script/eslint-plugin"], /^file:/);
+  assert.equal(pkg.devDependencies.oxlint, OXLINT_VERSION);
+  assert.equal(pkg.devDependencies["oxlint-tsgolint"], OXLINT_TSGOLINT_VERSION);
+  assert.deepEqual(
+    Object.keys(pkg.devDependencies).filter((d) => /eslint/.test(d)),
+    [],
+  );
+  assert.deepEqual(pkg.scripts, { lint: "oxlint" });
   assert.ok(pkg.devDependencies["@changesets/cli"], "s2s version needs this at the workspace root (§7)");
 
   rmSync(dir, { recursive: true, force: true });
@@ -75,13 +86,15 @@ test("createWorkspace writes tsconfig.base.json from the SAME shared literal typ
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("createWorkspace writes an eslint.config.mjs, .changeset/config.json, .gitignore, and empty plugins/+packages/", async () => {
+test("createWorkspace writes an .oxlintrc.json, .changeset/config.json, .gitignore, and empty plugins/+packages/", async () => {
   const dir = tmp("s2ws-root-");
   await createWorkspace({ path: dir, yes: true });
 
-  assert.ok(existsSync(join(dir, "eslint.config.mjs")));
-  const eslintSrc = readFileSync(join(dir, "eslint.config.mjs"), "utf8");
-  assert.match(eslintSrc, /@s2script\/eslint-plugin/);
+  assert.ok(!existsSync(join(dir, "eslint.config.mjs")));
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(dir, ".oxlintrc.json"), "utf8")),
+    recommendedOxlintConfig(),
+  );
 
   const changeset = JSON.parse(readFileSync(join(dir, ".changeset", "config.json"), "utf8"));
   assert.equal(changeset.baseBranch, "main");
@@ -139,7 +152,7 @@ function bareWorkspaceRoot() {
   return root;
 }
 
-test("createPlugin(workspaceRoot) writes plugins/<name>/ with a MINIMAL package.json — no devDependencies, no eslint config", async () => {
+test("createPlugin(workspaceRoot) writes plugins/<name>/ with a MINIMAL package.json — no devDependencies, no oxlint config", async () => {
   const root = bareWorkspaceRoot();
   const result = await createPlugin({ path: "shop", workspaceRoot: root, yes: true, noInstall: true });
 
@@ -158,7 +171,8 @@ test("createPlugin(workspaceRoot) writes plugins/<name>/ with a MINIMAL package.
   });
   assert.equal(pkg.devDependencies, undefined, "devDependencies live at the root, not per-plugin");
 
-  assert.ok(!existsSync(join(result.dir, "eslint.config.mjs")), "the root's config covers every member");
+  assert.ok(!existsSync(join(result.dir, ".oxlintrc.json")), "the root's config covers every member");
+  assert.ok(!existsSync(join(result.dir, "eslint.config.mjs")));
 
   rmSync(root, { recursive: true, force: true });
 });
@@ -233,7 +247,7 @@ test("createPlugin WITHOUT workspaceRoot is completely unaffected — the compat
   const dir = tmp("s2-create-standalone-");
   const result = await createPlugin({ path: dir, name: "@test/standalone", noInstall: true, yes: true });
   assert.equal(result.workspaceRoot, undefined);
-  assert.ok(existsSync(join(dir, "eslint.config.mjs")));
+  assert.ok(existsSync(join(dir, ".oxlintrc.json")));
   const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   assert.ok(pkg.devDependencies, "standalone still carries its own devDependencies");
   rmSync(dir, { recursive: true, force: true });

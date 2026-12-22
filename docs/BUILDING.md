@@ -20,7 +20,7 @@ core/         Rust engine core (cdylib, embeds V8). Engine-generic — never imp
 shim/         C++ Metamod plugin. Owns every Source 2 touchpoint: sigscan, KHook,
               detours, protobuf reflection, vtable RTTI.
 games/cs2/    CS2 game-package prelude (generated schema + nav accessors).
-packages/     npm-published: @s2script/sdk (types + the `s2s` CLI), @s2script/cs2, eslint-plugin.
+packages/     npm-published: @s2script/sdk (types + the `s2s` CLI), @s2script/cs2.
 plugins/      The base-plugin suite; plugins/disabled/ holds the opt-in ones.
 examples/     Worked examples (not shipped) — see README.md.
 tools/        Dev/treadmill tooling: schema-dump, s2bench, crash-test (not shipped).
@@ -172,6 +172,17 @@ npx @s2script/sdk build <dir>      # from a plugin dir → dist/<id>.s2sp
 `build-base-plugins.sh` builds `plugins/*` and `plugins/disabled/*` (examples/ and tools/ are not
 packaged). Pass `VERSION=0.1.2` (or `$1`) to stamp every plugin's `package.json` to a release tag
 before building, so the `.s2sp` manifests match the runtime zip.
+
+`s2s build` typechecks and then runs its own safety checks (`s2script/no-floating-promise-in-factory`,
+`s2script/no-bigint-in-interface-payloads`, `s2script/no-await-in-raw-view`); it needs no linter
+installed. Linting is a separate, optional step on [oxlint](https://oxc.rs/docs/guide/usage/linter):
+`s2s create` and `s2s create --workspace` write an `.oxlintrc.json` holding the SDK's one
+recommended rule list (`packages/sdk/src/lint/oxlint-recommended.ts`), add `oxlint` and
+`oxlint-tsgolint` (the type-aware backend) as devDependencies, and add a `lint` script, so
+`npm run lint` and the oxlint editor extension report the same findings. A workspace has one
+config at its root that covers every plugin. The recommended list makes floating promises,
+misused promises, awaiting a non-thenable and unused variables errors (unused variables are
+allowed in tests). `@s2script/eslint-plugin` is retired and ESLint is not used anywhere.
 
 ---
 
