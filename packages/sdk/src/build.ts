@@ -24,7 +24,7 @@ import { assertLibrariesResolved, librariesRoot } from "./libraries.ts";
 import { assertNoNpmRuntimeDeps } from "./npm-deps-gate.ts";
 import { packageKind, buildLibrary } from "./build-library.ts";
 import { scanPluginProgram } from "./publish-scan.ts";
-import { lintPlugin } from "./lint/lint.ts";
+import { runGateChecks } from "./checks/index.ts";
 import { loadPluginGamedata } from "./gamedata/load.ts";
 import { generateGamedataTypes, generateHookTypes } from "./gamedata/gen-types.ts";
 import { loadEngineFunctions, engineFunctionsArchive, engineFunctionsManifest } from "./engine-functions/archive.ts";
@@ -227,20 +227,19 @@ export async function buildPlugin(dir: string, packagesDir?: string): Promise<st
 
   // --- Typecheck gate (Slice 5E.1): full strict against the shipped engine .d.ts. No .s2sp on
   //     error. Runs FIRST now: the program it builds feeds the publishes/use derivation (B1)
-  //     and the lint gate (B2). ---
+  //     and the residual-rule checks (B2). ---
   const tc = typecheckPlugin(absDir, packagesDir !== undefined ? { packagesDir } : undefined);
   if (!tc.ok) {
     throw new Error(`typecheck failed (${tc.diagnostics.length} error(s)):\n${formatDiagnostics(tc.diagnostics)}`);
   }
   const scan = scanPluginProgram(tc.program!, absDir);
 
-  // --- Residual-rule lint gate (B2): the pinned eslint-plugin-s2script rules, in-process,
-  //     AFTER tsc (spec §5.3). Errors abort the build — no .s2sp. Warnings pass through.
-  const lint = await lintPlugin(absDir, tc.program!);
+  // --- Residual-rule gate (B2): the checks in ./checks, over the gate's own program, AFTER tsc
+  //     (spec §5.3). Any finding aborts the build — no .s2sp.
+  const lint = runGateChecks(absDir, tc.program!);
   if (!lint.ok) {
     throw new Error(`lint failed (${lint.errorCount} error(s)):\n${lint.output}`);
   }
-  if (lint.output.trim().length > 0) console.warn(lint.output);
 
   // --- publishes: reconciliation IS generation (north-star §5.2). The name-set comes from code;
   //     "self" is auto-derived; an authored block must agree exactly; dynamic names are refused. ---

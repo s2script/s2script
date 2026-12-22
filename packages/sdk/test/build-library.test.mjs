@@ -109,12 +109,10 @@ test("buildLibrary refuses an @s2script/*-scoped s2script.libraries entry", asyn
 });
 
 // ---------------------------------------------------------------------------
-// Fix round (final review), finding #4: `buildLibrary` never ran the B2 residual-rule lint gate —
-// nothing linted library source ANYWHERE (lint.ts's own directory walk skips dot-directories and
-// scopes to a CONSUMER's plugin dir, so a vendored or sibling library is out of its range either
-// way). `no-floating-promise-in-factory` is used here (not `no-ctx-escape`, which needs a leftover
-// `plugin()` factory the public types no longer export) as the simplest pinned-rule violation that
-// still typechecks; the point is that ANY of the four now fails a library build.
+// `buildLibrary` runs the residual-rule gate checks over library source, as `buildPlugin` does for a
+// plugin. Nothing else checks it: a consumer's build only checks files in the consumer's own
+// directory. `no-floating-promise-in-factory` is used here as the simplest violation that still
+// typechecks; the point is that ANY of the checks fails a library build.
 // ---------------------------------------------------------------------------
 
 test("buildLibrary lints library source — a floating promise in OnPluginStart fails the build", async () => {

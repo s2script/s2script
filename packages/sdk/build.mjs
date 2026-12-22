@@ -17,7 +17,7 @@ await esbuild.build({
   platform: "node",
   format: "esm",
   outfile: "dist/cli.js",
-  external: ["esbuild", "typescript", "eslint", "@s2script/eslint-plugin", "@typescript-eslint/*"],
+  external: ["esbuild", "typescript"],
   target: "node24",
   banner: { js: "#!/usr/bin/env node" },
 });
