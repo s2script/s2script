@@ -1,4 +1,3 @@
-/* global exports */
 // Simulated native boundary for JS paint tests. Real ownership/unload logic is tested in Rust.
 exports.sharedSwitchFixture = function (find, invoke) {
   const leases = new Map();
