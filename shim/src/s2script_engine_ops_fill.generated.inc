@@ -254,3 +254,6 @@
     // --- Usercmd post phase (after a command's movement ran) ---
     ops.usercmd_post_hook_install = &Shim_UsercmdPostHookInstall;
     ops.usercmd_read_move_buttons = &s2_usercmd_read_move_buttons;
+    // --- Entity-script variables (globals of a script an entity runs in the game's own V8, as JSON) ---
+    ops.entity_script_get = &Shim_EntityScriptGet;
+    ops.entity_script_set = &Shim_EntityScriptSet;

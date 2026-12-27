@@ -5,7 +5,7 @@
   "gamedataOwner": "cs2",
   "bootstrapInputs": [
     "js/schema.generated.js", "js/nav.generated.js",
-    "js/csitem.generated.js", "js/weapon.js", "js/pawn.js", "js/camera.js",
+    "js/csitem.generated.js", "js/weapon.js", "js/pawn.js", "js/camera.js", "js/pointscript.js",
     "js/ui.js", "js/components.js", "js/hudinput.js", "js/menuhud.js", "js/voterail.js",
     "js/gamekit.generated.js", "js/gamekit.js", "js/gamekit-weapon.js", "js/gamekit-panels.js", "js/gamekit-sheet.js", "js/gamekit-hub.js", "js/exports.js"
   ],
